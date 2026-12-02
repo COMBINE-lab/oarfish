@@ -17,8 +17,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from `spearfish index --genome`) and `--annotation` now also runs with spearfish's spliced
   mapper. Each read's exon blocks go straight to the projection: no base-level alignment and
   no intermediate file. Estimates equal those from a BAM file of `spearfish map-spliced`
-  given as `--genome-alignments`. Needs a spearfish release with the genome mode; until then
-  the dependency is a commit of its `genome-mapping` branch.
+  given as `--genome-alignments`. Requires spearfish 0.4.0, the first release with the
+  genome mode.
 
 ## 0.13.0 - 2026-11-14
 

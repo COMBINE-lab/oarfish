@@ -95,10 +95,9 @@ rammap = { package = "rammap-core", version = "1.2.0", default-features = false,
 
 # spearfish: LCP-based long-read transcriptome mapper, an alternative read-mode backend
 # (`--mapper spearfish`).
-# The spliced genome mapper (`--mapper spearfish` with `--genome`) is the `genome` module,
-# which is not in a released spearfish yet: until it is, this builds against a commit of
-# spearfish's `genome-mapping` branch. To be replaced by the released version before merging.
-spearfish = { git = "https://github.com/COMBINE-lab/spearfish", rev = "49bb56145ebb95db6e73812c7b0bed44b9e961bc", default-features = false, features = ["genome"] }
+# The spliced genome mapper (`--mapper spearfish` with `--genome`) is its `genome` module
+# (spearfish 0.4.0 and later).
+spearfish = { version = "0.4.0", default-features = false, features = ["genome"] }
 # The per-thread arenas that `--bump-alloc` sets (the allocator spearfish's own CLI uses).
 nudgy = "0.2"
 # RAD input (`bulk_long_read` records, e.g. from `spearfish map --rad`).
