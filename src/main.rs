@@ -82,20 +82,31 @@ fn get_txp_info_from_header(
     Ok((txps, txps_name))
 }
 
+/// The score→probability denominator: the one given, else the default of the mode (genome
+/// modes weigh projected alignments by the aligner's score on their own scale).
+fn default_score_prob_denom(args: &Args) -> f32 {
+    args.score_prob_denom.unwrap_or(
+        if args.genome.is_some() || args.genome_alignments.is_some() {
+            crate::prog_opts::DEFAULT_PROJECTED_SCORE_PROB_DENOM
+        } else {
+            crate::prog_opts::DEFAULT_SCORE_PROB_DENOM
+        },
+    )
+}
+
 fn get_filter_opts(args: &Args) -> anyhow::Result<AlignmentFilters> {
-    // `--score-prob-denom` tunes the transcriptome-mode score→probability
-    // conversion. In genome (projection) mode a read's projected alignments are
-    // weighted by bramble's exonic-coverage similarity (see `--projected-prob-source`),
-    // not that conversion, so the flag has no effect there — reject it explicitly
-    // rather than silently ignoring it.
+    // In genome (projection) mode `--score-prob-denom` scales the mapper's alignment score
+    // where a read's projected alignments are weighted by it (`--projected-prob-source score`
+    // or `combined`). With `similarity` the score is not used, so the flag would do nothing:
+    // reject it rather than silently ignoring it.
     if args.score_prob_denom.is_some()
         && (args.genome.is_some() || args.genome_alignments.is_some())
+        && args.projected_prob_source == crate::prog_opts::ProjProbSource::Similarity
     {
         anyhow::bail!(
-            "--score-prob-denom does not apply in genome (projection) mode: a read's \
-             projected alignments are weighted by bramble's exonic-coverage similarity \
-             (see --projected-prob-source), not the score→probability conversion that \
-             --score-prob-denom controls. Please omit --score-prob-denom in genome mode."
+            "--score-prob-denom does not apply with --projected-prob-source similarity: a read's \
+             projected alignments are then weighted by the projection similarity alone, not by \
+             the alignment score that --score-prob-denom scales."
         );
     }
 
@@ -134,10 +145,7 @@ fn get_filter_opts(args: &Args) -> anyhow::Result<AlignmentFilters> {
                 .logistic_growth_rate(args.growth_rate)
                 .write_assignment_probs(args.write_assignment_probs.is_some())
                 .write_assignment_probs_type(args.write_assignment_probs.clone())
-                .score_prob_denom(
-                    args.score_prob_denom
-                        .unwrap_or(crate::prog_opts::DEFAULT_SCORE_PROB_DENOM),
-                )
+                .score_prob_denom(default_score_prob_denom(args))
                 .build())
         }
         Some(FilterGroup::NanocountFilters) => {
@@ -173,10 +181,7 @@ fn get_filter_opts(args: &Args) -> anyhow::Result<AlignmentFilters> {
                 .logistic_growth_rate(args.growth_rate)
                 .write_assignment_probs(args.write_assignment_probs.is_some())
                 .write_assignment_probs_type(args.write_assignment_probs.clone())
-                .score_prob_denom(
-                    args.score_prob_denom
-                        .unwrap_or(crate::prog_opts::DEFAULT_SCORE_PROB_DENOM),
-                )
+                .score_prob_denom(default_score_prob_denom(args))
                 .build())
         }
         None => {
@@ -192,10 +197,7 @@ fn get_filter_opts(args: &Args) -> anyhow::Result<AlignmentFilters> {
                 .logistic_growth_rate(args.growth_rate)
                 .write_assignment_probs(args.write_assignment_probs.is_some())
                 .write_assignment_probs_type(args.write_assignment_probs.clone())
-                .score_prob_denom(
-                    args.score_prob_denom
-                        .unwrap_or(crate::prog_opts::DEFAULT_SCORE_PROB_DENOM),
-                )
+                .score_prob_denom(default_score_prob_denom(args))
                 .build())
         }
     }

@@ -11,6 +11,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- **Genome mode weighs projected alignments by score and similarity together.**
+  `--projected-prob-source` now defaults to `combined` (it was `similarity`) and is no longer
+  hidden. The projection similarity separates the isoforms at one locus but is near 1 for any
+  well-covered transcript, so it could not tell a gene from its paralog; the aligner's score
+  (the `AS` tag of a genome BAM) does. On simulated reads of three species, with two spliced
+  mappers, quantification error fell and rank correlation rose in every comparison.
+  `--score-prob-denom` is now accepted in genome mode, where it scales the score (default 1);
+  with `--projected-prob-source similarity`, which restores the earlier weighting, it is
+  still an error. Estimates from genome mode change.
+
 ## 0.13.0 - 2026-11-14
 
 ### Added
