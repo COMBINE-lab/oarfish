@@ -507,7 +507,8 @@ pub struct Args {
 
     /// path to a genome FASTA or prebuilt genome index. Used with `--reads` to perform
     /// spliced alignment of the reads to the genome, followed by projection onto
-    /// the transcripts in `--annotation`.
+    /// the transcripts in `--annotation`. With `--mapper spearfish` the index is one built by
+    /// `spearfish index --genome`.
     #[arg(
         long,
         help_heading = "genome mode",
@@ -630,10 +631,11 @@ pub struct Args {
     )]
     pub seq_tech: Option<SequencingTech>,
 
-    /// read-mode mapping backend for transcriptome quantification: `rammap` (default) or
-    /// `spearfish`. spearfish builds its own index from `--annotated`/`--novel` (and writes it
-    /// with `--index-out`), or opens a spearfish `.sfi` given as `--index`; its preset follows
-    /// `--seq-tech`.
+    /// read-mode mapping backend: `rammap` (default) or `spearfish`. For a transcriptome,
+    /// spearfish builds its own index from `--annotated`/`--novel` (and writes it with
+    /// `--index-out`), or opens a spearfish `.sfi` given as `--index`. With `--genome` it maps
+    /// spliced, to a genome FASTA or an index from `spearfish index --genome`, and hands each
+    /// read's exon blocks to the projection. Its preset follows `--seq-tech`.
     #[arg(long, value_enum, default_value_t = MapperBackend::Rammap, help_heading = "raw read mode")]
     pub mapper: MapperBackend,
 
@@ -1315,6 +1317,27 @@ mod tests {
             ok.annotation.as_deref(),
             Some(std::path::Path::new("anno.gtf"))
         );
+    }
+
+    #[test]
+    fn genome_reads_mode_takes_the_spearfish_mapper() {
+        let ok = Args::try_parse_from([
+            "oarfish",
+            "--reads",
+            "reads.fq.gz",
+            "--genome",
+            "genome.sfg",
+            "--annotation",
+            "anno.gtf",
+            "--seq-tech",
+            "ont-cdna",
+            "--mapper",
+            "spearfish",
+            "-o",
+            "out",
+        ])
+        .expect("genome read mode with --mapper spearfish parses");
+        assert_eq!(ok.mapper, super::MapperBackend::Spearfish);
     }
 
     #[test]

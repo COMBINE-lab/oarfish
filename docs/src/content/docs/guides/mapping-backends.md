@@ -22,7 +22,9 @@ The mapper retains a per-thread DP alignment-scratch buffer between reads to avo
 
 ## spearfish
 
-With `--mapper spearfish`, read mode maps with [spearfish](https://github.com/COMBINE-lab/spearfish) instead of rammap, in process: a long-read transcriptome mapper that reports, for each read, every compatible transcript with its score difference from the best. It supports transcriptome read mode only (not the genome modes).
+With `--mapper spearfish`, read mode maps with [spearfish](https://github.com/COMBINE-lab/spearfish) instead of rammap, in process: a long-read transcriptome mapper that reports, for each read, every compatible transcript with its score difference from the best. It maps to a transcriptome, and in genome read mode (`--reads` with `--genome` and `--annotation`) to a genome.
+
+In genome read mode, `--genome` is a genome FASTA (indexed at the start of the run) or an index built by `spearfish index --genome`. spearfish maps each read spliced and reports its exon blocks; it aligns no base inside an exon. The projection needs only the blocks, so they go to it directly, with no SAM or BAM record in between. The annotation's transcripts are given to the mapper as known splice sites and introns (`--junctions` replaces them, `--ignore-annotation-junctions` turns them off). The estimates are those oarfish gets from a BAM file written by `spearfish map-spliced --secondary 4` and passed as `--genome-alignments`. Soft-clip rescue needs the genome sequence, which a spearfish index does not hand over: pass `--genome-fasta`, or give `--genome` as a FASTA.
 
 ### The spearfish index
 
