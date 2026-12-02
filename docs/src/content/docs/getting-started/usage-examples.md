@@ -26,18 +26,21 @@ If you will quantify more than one sample against the same reference, save the i
 
 ```bash
 # build + quantify, writing the index out
-$ oarfish -j 16 --reads sample1_reads.fq.gz --annotated transcripts.fa --index-out transcripts.oar --seq-tech ont-cdna -o sample1 --filter-group no-filters --model-coverage
+$ oarfish -j 16 --reads sample1_reads.fq.gz --annotated transcripts.fa --index-out transcripts.sfi --seq-tech ont-cdna -o sample1 --filter-group no-filters --model-coverage
 # subsequent samples reuse the index
-$ oarfish -j 16 --reads sample2_reads.fq.gz --index transcripts.oar --seq-tech ont-cdna -o sample2 --filter-group no-filters --model-coverage
+$ oarfish -j 16 --reads sample2_reads.fq.gz --index transcripts.sfi --seq-tech ont-cdna -o sample2 --filter-group no-filters --model-coverage
 ```
 
-To map with [spearfish](/oarfish/guides/mapping-backends/#spearfish) instead of rammap (the index is saved and reused the same way, as a spearfish `.sfi`):
+These commands map with [spearfish](/oarfish/guides/mapping-backends/#spearfish), the default mapper, and the index is a spearfish `.sfi`. The index can also be written on its own, before any sample:
 
 ```bash
-$ oarfish -j 16 --reads sample1_reads.fq.gz --annotated transcripts.fa --seq-tech ont-cdna --mapper spearfish -o sample1
-# or: write the index once, then reuse it
-$ oarfish --only-index --mapper spearfish --annotated transcripts.fa --index-out transcripts.sfi --seq-tech ont-cdna
-$ oarfish -j 16 --reads sample2_reads.fq.gz --index transcripts.sfi --seq-tech ont-cdna --mapper spearfish -o sample2
+$ oarfish --only-index --annotated transcripts.fa --index-out transcripts.sfi --seq-tech ont-cdna
+```
+
+To map with [rammap](/oarfish/guides/mapping-backends/#rammap) instead, add `--mapper rammap` (its index is saved and reused the same way, and an existing rammap index given as `--index` selects rammap by itself):
+
+```bash
+$ oarfish -j 16 --reads sample1_reads.fq.gz --annotated transcripts.fa --seq-tech ont-cdna --mapper rammap -o sample1
 ```
 
 ## Genome read-projection (reads → genome → transcripts)

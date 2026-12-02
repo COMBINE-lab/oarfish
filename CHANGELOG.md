@@ -11,6 +11,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- **spearfish is the default read-mode mapper.** `--reads` now maps with spearfish, to a
+  transcriptome and to a genome, unless `--mapper rammap` is given; rammap remains available
+  and unchanged. The two mappers score alignments differently, so read-mode estimates differ
+  from those of earlier releases: pass `--mapper rammap` to reproduce them. An existing rammap
+  (or minimap2) index given as `--index` or `--genome` without `--mapper` is recognized and
+  mapped with rammap, so commands that reuse a saved index run as before. `--only-index`
+  without `--mapper` now writes a spearfish index. BAM and RAD input are not affected.
+
 ### Added
 
 - **Genome read mode with `--mapper spearfish`.** `--reads` with `--genome` (a FASTA, or an index
