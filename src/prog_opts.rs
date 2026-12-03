@@ -120,6 +120,13 @@ impl OrientEvidence {
 /// (see the CHANGELOG); `--score-prob-denom 5` restores the old behaviour.
 pub const DEFAULT_SCORE_PROB_DENOM: f32 = 3.0;
 
+/// Default of `--score-prob-denom` in genome (projection) mode, where the score separates the
+/// loci a read aligns to and the projection similarity separates the isoforms at each. Measured
+/// on simulated reads of three species with two spliced mappers whose scores differ twofold in
+/// scale: quantification error falls as the denominator falls to about 1 and is level below it,
+/// so one value serves every mapper.
+pub const DEFAULT_PROJECTED_SCORE_PROB_DENOM: f32 = 1.0;
+
 /// Default `--max-em-iter`.
 pub const DEFAULT_MAX_EM_ITER: u32 = 1000;
 /// Default `--max-em-iter` with `--model-truncation`. With its convergence test (see
@@ -237,12 +244,14 @@ pub enum ReadAssignmentProbOut {
 /// forming conditional probabilities for the EM.
 #[derive(Debug, Clone, Copy, PartialEq, clap::ValueEnum, Serialize)]
 pub enum ProjProbSource {
-    /// bramble exonic-coverage similarity only: `exp((sim - best_sim) * beta)`.
+    /// bramble exonic-coverage similarity only: `exp((sim - best_sim) * beta)`. It tells the
+    /// isoforms at one locus apart, but is near 1 for any well-covered transcript, so it does
+    /// not tell a gene from its paralog.
     Similarity,
-    /// aligner genomic-alignment score only: `exp((score - best_score) / 5)`.
-    /// Discriminates paralogous loci better than similarity.
+    /// aligner genomic-alignment score only: `exp((score - best_score) / D)`, with `D` from
+    /// `--score-prob-denom`. It tells loci apart, but is the same for every isoform at a locus.
     Score,
-    /// combine both: `exp((score - best_score)/5 + beta*(sim - best_sim))`.
+    /// both (the default): `exp((score - best_score) / D + beta * (sim - best_sim))`.
     /// Score separates loci; similarity separates isoforms within a locus.
     Combined,
 }
@@ -580,9 +589,11 @@ pub struct Args {
     pub projected_prob_beta: f32,
 
     /// which signal weights a read's projected alignments in genome mode:
-    /// `similarity` (bramble exonic coverage), `score` (aligner alignment
-    /// score), or `combined`.
-    #[arg(long, hide = true, value_enum, default_value_t = ProjProbSource::Similarity)]
+    /// `combined` (the default: the aligner's alignment score, which separates the loci a
+    /// read aligns to, and bramble's exonic-coverage similarity, which separates the isoforms
+    /// at a locus), `similarity` alone (the weighting before 0.14), or `score` alone. The
+    /// score is the `AS` tag of a genome BAM; without it `combined` is `similarity`.
+    #[arg(long, value_enum, default_value_t = ProjProbSource::Combined, help_heading = "genome mode")]
     pub projected_prob_source: ProjProbSource,
 
     /// denominator `D` in the score→probability conversion `exp((score - best)/D)`
@@ -591,9 +602,9 @@ pub struct Args {
     /// is the scale spearfish suggests for them: 20 with `--mapper spearfish`,
     /// or the one a RAD file records. Larger `D` flattens the weighting across
     /// alignments of differing score; smaller `D` sharpens it toward the
-    /// best-scoring alignment. Transcriptome mode only — in genome mode projected
-    /// alignments are weighted by bramble similarity, so passing this with
-    /// `--genome`/`--genome-alignments` is an error.
+    /// best-scoring alignment. In genome mode it scales the aligner's score in
+    /// `--projected-prob-source combined` and `score` (default 1, for every mapper); with
+    /// `similarity` the score is not used and passing this is an error.
     #[arg(long, value_parser = parse_pos_f32, help_heading = "filters")]
     pub score_prob_denom: Option<f32>,
 
