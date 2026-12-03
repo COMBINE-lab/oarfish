@@ -148,6 +148,30 @@ pub enum CoverageModel {
 }
 
 impl Args {
+    /// Settles the read-mode mapper when `--mapper` was not given: spearfish, unless the
+    /// index to map to (`--index`, or a `--genome` that is not a FASTA) was built for rammap.
+    /// Where no read is mapped (BAM or RAD input) it stays unset. Returns whether a rammap
+    /// index made the choice.
+    pub fn resolve_mapper(&mut self) -> bool {
+        if self.mapper.is_some() || (self.reads.is_none() && !self.only_index) {
+            return false;
+        }
+        use crate::util::aligner::is_spearfish_index;
+        use crate::util::file_utils::is_fasta;
+        let rammap_index = |p: &Option<PathBuf>| {
+            p.as_deref().is_some_and(|p| {
+                p.is_file() && !is_spearfish_index(p) && !is_fasta(p).unwrap_or(false)
+            })
+        };
+        let from_index = rammap_index(&self.index) || rammap_index(&self.genome);
+        self.mapper = Some(if from_index {
+            MapperBackend::Rammap
+        } else {
+            MapperBackend::Spearfish
+        });
+        from_index
+    }
+
     /// Resolves `--coverage-model` and its shorthands into the model in effect, and sets the
     /// shorthand flags to match, which is what the rest of the program reads. Contradictory
     /// choices, and models a mode does not support, are errors.
@@ -642,13 +666,15 @@ pub struct Args {
     )]
     pub seq_tech: Option<SequencingTech>,
 
-    /// read-mode mapping backend: `rammap` (default) or `spearfish`. For a transcriptome,
+    /// read-mode mapping backend: `spearfish` (default) or `rammap`. For a transcriptome,
     /// spearfish builds its own index from `--annotated`/`--novel` (and writes it with
     /// `--index-out`), or opens a spearfish `.sfi` given as `--index`. With `--genome` it maps
     /// spliced, to a genome FASTA or an index from `spearfish index --genome`, and hands each
-    /// read's exon blocks to the projection. Its preset follows `--seq-tech`.
-    #[arg(long, value_enum, default_value_t = MapperBackend::Rammap, help_heading = "raw read mode")]
-    pub mapper: MapperBackend,
+    /// read's exon blocks to the projection. Its preset follows `--seq-tech`. Without this
+    /// option, an `--index` or `--genome` that is a rammap (or minimap2) index is mapped with
+    /// rammap.
+    #[arg(long, value_enum, help_heading = "raw read mode")]
+    pub mapper: Option<MapperBackend>,
 
     /// with `--mapper spearfish`, which orientation of each read to map: `fw` (the read as
     /// given), `rc` (its reverse complement) or `both`. The default is the preset's: `both`,
@@ -1348,7 +1374,51 @@ mod tests {
             "out",
         ])
         .expect("genome read mode with --mapper spearfish parses");
-        assert_eq!(ok.mapper, super::MapperBackend::Spearfish);
+        assert_eq!(ok.mapper, Some(super::MapperBackend::Spearfish));
+    }
+
+    /// Without `--mapper`, read mode maps with spearfish, unless the index given was built
+    /// for rammap; BAM input leaves the mapper unset; `--mapper rammap` is kept.
+    #[test]
+    fn the_default_mapper_is_spearfish() {
+        use super::MapperBackend::{Rammap, Spearfish};
+        let parse = |extra: &[&str]| {
+            let mut v = vec!["oarfish", "-o", "out"];
+            v.extend_from_slice(extra);
+            let mut a = Args::try_parse_from(v).expect("valid arguments");
+            let from_index = a.resolve_mapper();
+            (a.mapper, from_index)
+        };
+        let reads = ["--reads", "r.fq", "--seq-tech", "ont-cdna"];
+        let with = |more: &[&str]| parse(&[&reads[..], more].concat());
+
+        assert_eq!(with(&["--annotated", "t.fa"]), (Some(Spearfish), false));
+        assert_eq!(
+            with(&["--annotated", "t.fa", "--mapper", "rammap"]),
+            (Some(Rammap), false)
+        );
+        assert_eq!(parse(&["--alignments", "a.bam"]), (None, false));
+
+        let dir = tempfile::tempdir().unwrap();
+        let sfi = dir.path().join("t.sfi");
+        std::fs::write(&sfi, b"SPFISH01 and the rest of an index").unwrap();
+        let rmmi = dir.path().join("t.rmmi");
+        std::fs::write(&rmmi, b"RMMI\x01 and the rest of an index").unwrap();
+        let (sfi, rmmi) = (sfi.to_str().unwrap(), rmmi.to_str().unwrap());
+        assert_eq!(with(&["--index", sfi]), (Some(Spearfish), false));
+        assert_eq!(with(&["--index", rmmi]), (Some(Rammap), true));
+        assert_eq!(
+            with(&["--index", rmmi, "--mapper", "spearfish"]),
+            (Some(Spearfish), false)
+        );
+        // An index that is not there is left to the mapper to report.
+        assert_eq!(with(&["--index", "missing.idx"]), (Some(Spearfish), false));
+        let genome = ["--annotation", "a.gtf", "--genome"];
+        assert_eq!(with(&[&genome[..], &[rmmi]].concat()), (Some(Rammap), true));
+        assert_eq!(
+            with(&[&genome[..], &[sfi]].concat()),
+            (Some(Spearfish), false)
+        );
     }
 
     #[test]

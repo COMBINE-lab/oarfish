@@ -29,7 +29,7 @@ raw read mode:
       --annotated <ANNOTATED>  transcriptome FASTA (e.g. GENCODE) to map against
       --novel <NOVEL>          additional novel/assembled transcripts (indexed together, tracked separately)
       --index <INDEX>          an existing index (oarfish-created preferred, or a compatible prebuilt index)
-      --mapper <MAPPER>        read-mode mapping backend: rammap (default) or spearfish
+      --mapper <MAPPER>        read-mode mapping backend: spearfish (default) or rammap
       --map-strand <MAP_STRAND>
                                with --mapper spearfish, the read orientation to map (fw, rc or both);
                                fw for reads already oriented to the transcript strand

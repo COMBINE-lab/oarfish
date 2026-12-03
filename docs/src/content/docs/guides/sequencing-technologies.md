@@ -69,7 +69,7 @@ Full-length non-concatemer (FLNC) reads, as `isoseq refine` writes them, are all
       --map-strand fw -j 16 -o sample1
   ```
 
-- With the default backend (rammap) or with BAM input, there is no such mapping option. `-d fw` (`--strand-filter fw`) removes the alignments in the other orientation after mapping; that saves no time, and removes the few spurious antisense alignments.
+- With rammap (`--mapper rammap`) or with BAM input, there is no such mapping option. `-d fw` (`--strand-filter fw`) removes the alignments in the other orientation after mapping; that saves no time, and removes the few spurious antisense alignments.
 
 ### Reads that are not oriented
 

@@ -278,7 +278,7 @@ fn run_genome_reads(args: &mut Args, filter_opts: AlignmentFilters) -> anyhow::R
     let transcripts = bramble_rs::annotation::load_transcripts(&annotation)?;
     info!("loaded {} transcripts from annotation", transcripts.len());
 
-    let spearfish = args.mapper == crate::prog_opts::MapperBackend::Spearfish;
+    let spearfish = args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish);
     // Determine the splice-junction BED to bias spliced alignment toward
     // annotated junctions (rammap `load_junctions_bed`).
     // Prefer a user-supplied BED; otherwise derive a BED12 of transcript models
@@ -322,7 +322,7 @@ fn run_genome_reads(args: &mut Args, filter_opts: AlignmentFilters) -> anyhow::R
         let db = projection::load_rescue_fasta(args)?;
         if db.is_none() && !args.no_rescue {
             info!(
-                "soft-clip rescue is off: with --mapper spearfish and a prebuilt genome index it \
+                "soft-clip rescue is off: with the spearfish mapper and a prebuilt genome index it \
                  needs the genome's FASTA (--genome-fasta)"
             );
         }
@@ -386,6 +386,12 @@ fn main() -> anyhow::Result<()> {
 
     let mut args = Args::parse();
     args.resolve_coverage_model()?;
+    if args.resolve_mapper() {
+        info!(
+            "the index given is a rammap index: mapping with rammap (spearfish, the default \
+             mapper, builds its own index; --mapper chooses explicitly)"
+        );
+    }
     // Parallel work outside the explicitly sized pools (reordering the alignment store,
     // normalizing coverage probabilities) uses at most the requested threads.
     rayon::ThreadPoolBuilder::new()
@@ -407,7 +413,7 @@ fn main() -> anyhow::Result<()> {
         rammap::set_dp_cache_cap_mb(mb);
     }
 
-    if args.mapper == crate::prog_opts::MapperBackend::Spearfish {
+    if args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish) {
         if args.genome_alignments.is_some() {
             anyhow::bail!(
                 "--mapper spearfish maps reads; it does not apply to --genome-alignments (a BAM file)"
@@ -439,7 +445,7 @@ fn main() -> anyhow::Result<()> {
     let arenas_asked_for = args.bump_alloc.is_some();
     let max_block = match args.bump_alloc {
         Some(max_block) => max_block,
-        None if args.mapper == crate::prog_opts::MapperBackend::Spearfish
+        None if args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish)
             && args.reads.is_some() =>
         {
             nudgy::DEFAULT_MAX_BLOCK
@@ -461,7 +467,7 @@ fn main() -> anyhow::Result<()> {
     // if we are just indexing, don't bother with anything else
     if args.only_index {
         let (header, _reader, _aligner, digest) =
-            if args.mapper == crate::prog_opts::MapperBackend::Spearfish {
+            if args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish) {
                 get_aligner_from_args(&mut args)?
             } else {
                 get_aligner_from_fastas(&mut args)?

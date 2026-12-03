@@ -501,7 +501,7 @@ fn spearfish_header(index: &spearfish::Index) -> anyhow::Result<noodles_sam::hea
 }
 
 pub(crate) fn get_aligner_from_args(args: &mut Args) -> anyhow::Result<HeaderReaderAlignerDigest> {
-    if args.mapper == crate::prog_opts::MapperBackend::Spearfish {
+    if args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish) {
         return get_spearfish_mapper(args);
     }
     info!("oarfish is operating in read-based mode (rammap backend)");
