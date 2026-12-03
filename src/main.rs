@@ -278,14 +278,21 @@ fn run_genome_reads(args: &mut Args, filter_opts: AlignmentFilters) -> anyhow::R
     let transcripts = bramble_rs::annotation::load_transcripts(&annotation)?;
     info!("loaded {} transcripts from annotation", transcripts.len());
 
+    let spearfish = args.mapper == crate::prog_opts::MapperBackend::Spearfish;
     // Determine the splice-junction BED to bias spliced alignment toward
     // annotated junctions (rammap `load_junctions_bed`).
     // Prefer a user-supplied BED; otherwise derive a BED12 of transcript models
     // from the annotation (default on). Computed before the aligner is built so
-    // it can be loaded into the index by the aligner builder.
+    // it can be loaded into the index by the aligner builder. spearfish reads the
+    // annotation itself, so nothing is derived or written for it.
     let junc_bed: Option<std::path::PathBuf> = if let Some(b) = args.junctions.clone() {
         Some(b)
-    } else if !args.ignore_annotation_junctions {
+    } else if args.ignore_annotation_junctions {
+        info!("not using annotated splice junctions (--ignore-annotation-junctions)");
+        None
+    } else if spearfish {
+        Some(annotation.clone())
+    } else {
         let mut bed = args.output.clone().expect("output prefix required");
         let fname = format!(
             "{}.annot_junctions.bed",
@@ -300,26 +307,43 @@ fn run_genome_reads(args: &mut Args, filter_opts: AlignmentFilters) -> anyhow::R
             n
         );
         Some(bed)
-    } else {
-        info!("not using annotated splice junctions (--ignore-annotation-junctions)");
-        None
     };
 
     // build the spliced genome aligner (loading the junction BED into the index)
     // and obtain its reference (chromosome) names in target-id order (== the g2t
     // RefId order).
-    let (aligner, refnames) =
-        crate::util::aligner::get_genome_aligner_from_args(args, junc_bed.as_deref())?;
-
-    // build the genome->transcriptome index and the transcriptome header/info.
     // Rescue is on by default: source its reference from a FASTA (`--genome-fasta`,
     // or a FASTA `--genome`), else from the reference sequences resident in the
-    // loaded genome index (`--genome` is a prebuilt index). `--no-rescue` / no
+    // loaded genome index (`--genome` is a prebuilt rammap index). `--no-rescue` / no
     // available source => off.
-    let rescue_db = match projection::load_rescue_fasta(args)? {
-        Some(db) => Some(db),
-        None if !args.no_rescue => crate::util::aligner::rescue_db_from_genome_index(&aligner),
-        None => None,
+    let (aligner, refnames, rescue_db) = if spearfish {
+        let (m, refnames) =
+            crate::util::aligner::get_spearfish_genome_mapper_from_args(args, junc_bed.as_deref())?;
+        let db = projection::load_rescue_fasta(args)?;
+        if db.is_none() && !args.no_rescue {
+            info!(
+                "soft-clip rescue is off: with --mapper spearfish and a prebuilt genome index it \
+                 needs the genome's FASTA (--genome-fasta)"
+            );
+        }
+        (
+            crate::util::mapper::GenomeMapper::Spearfish(m),
+            refnames,
+            db,
+        )
+    } else {
+        let (aligner, refnames) =
+            crate::util::aligner::get_genome_aligner_from_args(args, junc_bed.as_deref())?;
+        let db = match projection::load_rescue_fasta(args)? {
+            Some(db) => Some(db),
+            None if !args.no_rescue => crate::util::aligner::rescue_db_from_genome_index(&aligner),
+            None => None,
+        };
+        (
+            crate::util::mapper::GenomeMapper::Rammap(aligner),
+            refnames,
+            db,
+        )
     };
     let use_fasta = rescue_db.is_some();
     let g2t = projection::build_g2t_from_transcripts(&transcripts, &refnames, rescue_db)?;
@@ -384,9 +408,9 @@ fn main() -> anyhow::Result<()> {
     }
 
     if args.mapper == crate::prog_opts::MapperBackend::Spearfish {
-        if args.genome.is_some() || args.genome_alignments.is_some() {
+        if args.genome_alignments.is_some() {
             anyhow::bail!(
-                "--mapper spearfish supports transcriptome read mode only (not genome mode)"
+                "--mapper spearfish maps reads; it does not apply to --genome-alignments (a BAM file)"
             );
         }
         if args.only_index && args.index_out.is_none() {
@@ -394,7 +418,7 @@ fn main() -> anyhow::Result<()> {
         }
         // spearfish scores are scaled by SPEARFISH_SCORE_SCALE; a hit Δ below the best weighs
         // exp(-Δ / spearfish::SCORE_DENOM) in spearfish units.
-        if args.score_prob_denom.is_none() && args.reads.is_some() {
+        if args.score_prob_denom.is_none() && args.reads.is_some() && args.genome.is_none() {
             args.score_prob_denom = Some(crate::util::mapper::SPEARFISH_SCORE_DENOM);
         }
     } else if args.map_strand.is_some() {
