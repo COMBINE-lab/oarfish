@@ -11,6 +11,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- **Genome read mode with `--mapper spearfish`.** `--reads` with `--genome` (a FASTA, or an index
+  from `spearfish index --genome`) and `--annotation` now also runs with spearfish's spliced
+  mapper. Each read's exon blocks go straight to the projection: no base-level alignment and
+  no intermediate file. Estimates equal those from a BAM file of `spearfish map-spliced`
+  given as `--genome-alignments`. Requires spearfish 0.4.0, the first release with the
+  genome mode.
+
 ## 0.13.0 - 2026-11-14
 
 ### Added

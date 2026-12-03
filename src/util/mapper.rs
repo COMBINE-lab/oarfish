@@ -155,6 +155,89 @@ pub(crate) use backend::{OMapping, alignment_score, map_read};
 /// The rammap aligner, as used by the genome-projection path.
 pub(crate) type RammapMapper = std::sync::Arc<rammap::api::Aligner>;
 
+/// Genome read-mode mapping backend: rammap (default) or spearfish's spliced mapper.
+#[derive(Clone)]
+pub(crate) enum GenomeMapper {
+    Rammap(RammapMapper),
+    Spearfish(std::sync::Arc<spearfish::genome::SplicedMapper>),
+}
+
+impl GenomeMapper {
+    /// Map `seq` to the genome and append its alignments to `galns` in the form the
+    /// projection takes, with their scores in `scores`.
+    ///
+    /// A spearfish alignment is its exon blocks and no more: each block is one `M` run (with
+    /// one `I` or `D` where the read and genome lengths of the block differ), introns are
+    /// `N`, and the unaligned read ends are soft clips. No base is aligned inside a block.
+    /// That is all the projection reads, so the blocks go to it as they are, with no SAM or
+    /// BAM record in between.
+    pub(crate) fn map_into(
+        &self,
+        name: &[u8],
+        query_name: &str,
+        seq: &[u8],
+        galns: &mut Vec<bramble_rs::GenomicAlignment>,
+        scores: &mut Vec<i32>,
+    ) -> anyhow::Result<()> {
+        match self {
+            GenomeMapper::Rammap(a) => {
+                for m in map_read(a, name, seq)?.iter() {
+                    if let Some(ga) = crate::util::projection::mapping_to_genomic_alignment(
+                        m,
+                        query_name,
+                        seq.len(),
+                    ) {
+                        galns.push(ga);
+                        scores.push(alignment_score(m));
+                    }
+                }
+            }
+            GenomeMapper::Spearfish(m) => {
+                use spearfish::genome::TranscriptStrand;
+                let r = m.map(seq);
+                for a in r.alignments.iter() {
+                    // (BAM operation codes: M 0, I 1, D 2, N 3, S 4)
+                    let cigar: Vec<(u32, u8)> = a
+                        .cigar(r.len)
+                        .into_iter()
+                        .map(|op| match op.len_and_letter() {
+                            (n, 'M') => (n, 0),
+                            (n, 'I') => (n, 1),
+                            (n, 'D') => (n, 2),
+                            (n, 'N') => (n, 3),
+                            (n, _) => (n, 4),
+                        })
+                        .collect();
+                    let ts_strand = match a.transcript_strand {
+                        TranscriptStrand::Forward => Some('+'),
+                        TranscriptStrand::Reverse => Some('-'),
+                        TranscriptStrand::Unknown => None,
+                    };
+                    galns.push(bramble_rs::GenomicAlignment {
+                        query_name: query_name.to_string(),
+                        ref_id: a.seq as i32,
+                        ref_start: a.target_start as i64 + 1,
+                        is_reverse: a.reverse,
+                        cigar,
+                        sequence: None,
+                        is_paired: false,
+                        is_first_in_pair: false,
+                        xs_strand: None,
+                        ts_strand,
+                        hit_index: 0,
+                        mate_ref_id: None,
+                        mate_ref_start: None,
+                        mate_is_unmapped: false,
+                        read_len: seq.len(),
+                    });
+                    scores.push(a.score);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Transcriptome read-mode mapping backend: rammap (default) or spearfish.
 #[derive(Clone)]
 pub(crate) enum Mapper {

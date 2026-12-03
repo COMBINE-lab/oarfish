@@ -665,6 +665,67 @@ pub(crate) fn get_genome_aligner_from_args(
     Ok((std::sync::Arc::new(aligner), refnames))
 }
 
+/// Genome read mode with `--mapper spearfish`: a spearfish spliced mapper over `--genome` (a
+/// FASTA, indexed here, or an index from `spearfish index --genome`), and the reference names
+/// in the order of its sequence ids.
+///
+/// `known` are the known transcripts or introns the mapper prefers where a read fits them
+/// (`--junctions`, else the annotation itself; none with `--ignore-annotation-junctions`).
+/// spearfish reads GTF, GFF3 and BED directly, so no junction file is written.
+pub(crate) fn get_spearfish_genome_mapper_from_args(
+    args: &Args,
+    known: Option<&std::path::Path>,
+) -> anyhow::Result<(
+    std::sync::Arc<spearfish::genome::SplicedMapper>,
+    Vec<String>,
+)> {
+    use spearfish::genome::{GenomeIndex, GenomeIndexOptions, SpliceOptions, SplicedMapper};
+    let genome = args
+        .genome
+        .clone()
+        .expect("--genome is required in genome read mode");
+    let preset = spearfish_preset(&args.seq_tech)?;
+    let mut index = if is_fasta(&genome).unwrap_or(false) {
+        info!(
+            "oarfish is operating in genome read mode (spearfish backend); building a genome index over {}",
+            genome.display()
+        );
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(args.threads.max(1))
+            .build()?;
+        pool.install(|| GenomeIndex::build_from_fasta(&genome, &GenomeIndexOptions::default()))?
+    } else {
+        info!(
+            "oarfish is operating in genome read mode (spearfish backend); loading the genome index {}",
+            genome.display()
+        );
+        GenomeIndex::open(&genome)?
+    };
+    if let Some(k) = known {
+        let s = index.load_annotation(k)?;
+        info!(
+            "spearfish: known transcripts and introns from {} ({})",
+            k.display(),
+            s.format
+        );
+    }
+    let refnames: Vec<String> = (0..index.n_sequences() as u32)
+        .map(|i| index.seq_name(i).to_string())
+        .collect();
+    info!(
+        "genome index contains {} reference sequences",
+        refnames.len().to_formatted_string(&Locale::en)
+    );
+    let mut opts = SpliceOptions::preset(preset);
+    // The primary and up to four secondary alignments per read: what a read's other loci
+    // add to quantification is in the first few.
+    opts.max_hits = args.best_n.clamp(1, 5);
+    Ok((
+        std::sync::Arc::new(SplicedMapper::new(index, &opts)),
+        refnames,
+    ))
+}
+
 /// Build a rammap index from the provided reference FASTA(s) and (when
 /// `--index-out` is set) persist it to disk as a native RMMI file with the
 /// oarfish reference-signature footer appended. This backs the `--only-index`

@@ -12,7 +12,7 @@ use crate::util::oarfish_types::{
     AlignmentFilters, EMInfo, InMemoryAlignmentStore, InputSourceType, ReadChunkWithNames,
     ReadSource, TranscriptInfo,
 };
-use crate::util::projection::{mapping_to_genomic_alignment, projected_to_records};
+use crate::util::projection::projected_to_records;
 use crate::util::read_function::read_short_quant_vec;
 use crate::util::write_function::{write_infrep_file, write_out_prob, write_output};
 use crate::{logistic_prob, normalize_read_probs};
@@ -518,7 +518,7 @@ pub fn quantify_genome_alignments_from_bam<R: BufRead>(
 #[allow(unused_mut)]
 pub fn quantify_genome_raw_reads(
     txp_header: &noodles_sam::Header,
-    mut aligner: crate::util::mapper::RammapMapper,
+    mut aligner: crate::util::mapper::GenomeMapper,
     g2t: &G2TTree,
     proj_config: &ProjectionConfig,
     filter_opts: AlignmentFilters,
@@ -658,29 +658,21 @@ pub fn quantify_genome_raw_reads(
 
                         for read_chunk in receiver {
                             for (name, seq) in read_chunk.iter() {
-                                let map_res_opt =
-                                    crate::util::mapper::map_read(&loc_aligner, name, seq);
-                                let Ok(mappings) = map_res_opt else {
-                                    warn!(
-                                        "Error encountered mapping read: {}",
-                                        map_res_opt.unwrap_err()
-                                    );
-                                    continue;
-                                };
-
                                 let query_name = String::from_utf8_lossy(name).into_owned();
                                 // build GenomicAlignments and a parallel vector of
                                 // their alignment scores (used by the
                                 // score/combined probability sources).
                                 galns.clear();
                                 src_scores.clear();
-                                for m in mappings.iter() {
-                                    if let Some(ga) =
-                                        mapping_to_genomic_alignment(m, &query_name, seq.len())
-                                    {
-                                        galns.push(ga);
-                                        src_scores.push(crate::util::mapper::alignment_score(m));
-                                    }
+                                if let Err(e) = loc_aligner.map_into(
+                                    name,
+                                    &query_name,
+                                    seq,
+                                    &mut galns,
+                                    &mut src_scores,
+                                ) {
+                                    warn!("Error encountered mapping read: {}", e);
+                                    continue;
                                 }
                                 if galns.is_empty() {
                                     continue;
