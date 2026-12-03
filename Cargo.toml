@@ -81,7 +81,7 @@ sprs = "0.11.4"
 # 0.2.0 moves to noodles 0.119 (the noodles-sam/-bam/-bgzf versions used here).
 bramble-rs = "0.2.0"
 
-# rammap: pure-Rust long-read mapper; oarfish's sole read-mapping backend.
+# rammap: pure-Rust long-read mapper; a read-mode backend (`--mapper rammap`).
 # Published as the `rammap-core` library crate; renamed to `rammap` here so the
 # `rammap::` paths in the source are unchanged. Includes the upstreamed
 # splice-junction loaders (jwanglab/rammap#7).
@@ -93,7 +93,7 @@ rammap = { package = "rammap-core", version = "1.2.0", default-features = false,
   "parallel",
 ] }
 
-# spearfish: LCP-based long-read transcriptome mapper, an alternative read-mode backend
+# spearfish: LCP-based long-read mapper, the default read-mode backend
 # (`--mapper spearfish`).
 # The spliced genome mapper (`--mapper spearfish` with `--genome`) is its `genome` module
 # (spearfish 0.4.0 and later).
