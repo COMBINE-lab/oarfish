@@ -1196,8 +1196,8 @@ pub fn quantify_bulk_alignments_raw_reads(
 
             let aln_time = aln_start.elapsed()?;
             let backend = match args.mapper {
-                crate::prog_opts::MapperBackend::Rammap => "rammap",
-                crate::prog_opts::MapperBackend::Spearfish => "spearfish",
+                Some(crate::prog_opts::MapperBackend::Spearfish) => "spearfish",
+                _ => "rammap",
             };
             info!(
                 "Alignment of raw reads using {} took: {}",

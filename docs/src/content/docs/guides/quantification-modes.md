@@ -8,7 +8,7 @@ description: The five ways of giving oarfish input for bulk quantification, and 
 | Mode | Selected by | What it does |
 |------|-------------|--------------|
 | **Alignment** (transcriptome BAM) | `--alignments` | Quantify pre-computed alignments of reads to the **transcriptome** (a name-sorted BAM, e.g. from `minimap2`/`pbmm2`). |
-| **Read** (transcriptome mapping) | `--reads` + `--annotated`/`--index` | Map raw reads to the **transcriptome** internally (with the built-in [rammap](/oarfish/guides/mapping-backends/) mapper, or [spearfish](/oarfish/guides/mapping-backends/#spearfish) with `--mapper spearfish`), then quantify. |
+| **Read** (transcriptome mapping) | `--reads` + `--annotated`/`--index` | Map raw reads to the **transcriptome** internally (with the built-in [spearfish](/oarfish/guides/mapping-backends/#spearfish) mapper, or [rammap](/oarfish/guides/mapping-backends/#rammap) with `--mapper rammap`), then quantify. |
 | **RAD** (spearfish mappings) | `--alignments` with a RAD file | Quantify the mappings in a RAD file written by [spearfish](/oarfish/guides/mapping-backends/#spearfish) (`spearfish map --rad`). The file is recognized by its contents, and carries the transcripts, the score scale, the preset and whether spans reach the read ends, so no other options are needed. |
 | **Genome read-projection** | `--reads` + `--genome` + `--annotation` | Spliced-align raw reads to the **genome**, project each read's genomic alignments onto the annotated transcripts (via [bramble](https://github.com/COMBINE-lab/bramble)), then quantify. |
 | **Genome-alignment projection** | `--genome-alignments` + `--annotation` | Project an existing **spliced genome BAM** (e.g. from `minimap2 -ax splice`) onto the annotated transcripts, then quantify. |

@@ -1,13 +1,13 @@
 ---
 title: Mapping backends
-description: How oarfish maps raw reads in process, with rammap (the default) or spearfish.
+description: How oarfish maps raw reads in process, with spearfish (the default) or rammap.
 ---
+
+For raw-read input (`--reads`), `oarfish` maps in process, with one of two mappers. [spearfish](https://github.com/COMBINE-lab/spearfish) is the default. `--mapper rammap` selects [rammap](https://github.com/jwanglab/rammap), a pure-Rust long-read mapper, which was the default through oarfish 0.13. Each mapper has its own index format. An index built for rammap (or a minimap2 `.mmi`) given as `--index` or `--genome` is recognized and mapped with rammap when `--mapper` is not given, so commands that reuse such an index run as before; to move to spearfish, build the index again. The two mappers score alignments differently, so their estimates differ: quantify the samples of one study with one mapper. Externally produced BAMs (`--alignments`, `--genome-alignments`) are still fully supported, from `minimap2`, `pbmm2`, `spearfish map-spliced` or any compatible aligner.
 
 ## rammap
 
-For raw-read input (`--reads`), `oarfish` no longer shells out to `minimap2`; mapping is performed in-process by [rammap](https://github.com/jwanglab/rammap), a pure-Rust long-read mapper. This removes the external alignment step and the `minimap2`/`htslib` build dependencies. Externally produced BAMs (`--alignments`, `--genome-alignments`) are of course still fully supported — those can come from `minimap2`, `pbmm2`, STAR, or any compatible aligner.
-
-The `--seq-tech` value selects the mapping preset:
+With `--mapper rammap`, the `--seq-tech` value selects the mapping preset:
 
 | `--seq-tech` | transcriptome preset (`--annotated`/`--index`) | genome preset (`--genome`) |
 |--------------|-----------------------------------------------|----------------------------|
@@ -22,7 +22,7 @@ The mapper retains a per-thread DP alignment-scratch buffer between reads to avo
 
 ## spearfish
 
-With `--mapper spearfish`, read mode maps with [spearfish](https://github.com/COMBINE-lab/spearfish) instead of rammap, in process: a long-read transcriptome mapper that reports, for each read, every compatible transcript with its score difference from the best. It maps to a transcriptome, and in genome read mode (`--reads` with `--genome` and `--annotation`) to a genome.
+By default (or with `--mapper spearfish`), read mode maps with [spearfish](https://github.com/COMBINE-lab/spearfish), in process: a long-read transcriptome mapper that reports, for each read, every compatible transcript with its score difference from the best. It maps to a transcriptome, and in genome read mode (`--reads` with `--genome` and `--annotation`) to a genome.
 
 In genome read mode, `--genome` is a genome FASTA (indexed at the start of the run) or an index built by `spearfish index --genome`. spearfish maps each read spliced and reports its exon blocks; it aligns no base inside an exon. The projection needs only the blocks, so they go to it directly, with no SAM or BAM record in between. The annotation's transcripts are given to the mapper as known splice sites and introns (`--junctions` replaces them, `--ignore-annotation-junctions` turns them off). The estimates are those oarfish gets from a BAM file written by `spearfish map-spliced --secondary 4` and passed as `--genome-alignments`. Soft-clip rescue needs the genome sequence, which a spearfish index does not hand over: pass `--genome-fasta`, or give `--genome` as a FASTA.
 
