@@ -32,6 +32,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `--best-n` now also sets the alignments per read that spearfish passes on in genome read
   mode (default 5, which was a fixed limit). rammap's default of 100 is unchanged.
 - `--dp-cache-cap-mb`, a setting of rammap, now warns when spearfish maps the reads.
+- Dependencies: noodles-bam 0.100, noodles-sam 0.95, noodles-bgzf 0.54 and long-read-rad
+  0.4.0, and a lockfile without the yanked pin-project-lite 0.2.18. Estimates are unchanged.
 
 ### Added
 
