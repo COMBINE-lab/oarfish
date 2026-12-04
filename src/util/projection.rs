@@ -52,15 +52,18 @@ pub fn load_annotation_transcripts(path: &Path) -> anyhow::Result<Vec<Transcript
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("gtf"));
     if is_gtf {
-        let file = std::fs::File::open(path)?;
+        let file = std::fs::File::open(path)
+            .with_context(|| format!("opening the annotation {}", path.display()))?;
         load_gtf_transcripts(std::io::BufReader::with_capacity(1 << 20, file))
+            .with_context(|| format!("reading the annotation {}", path.display()))
     } else {
         load_transcripts(path)
     }
 }
 
 /// The value of the first `key` attribute in a GTF attribute column (`key "value"; ...`).
-fn gtf_attribute<'a>(attrs: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+/// `Err` when a quoted value is not closed, as in a line cut short.
+fn gtf_attribute<'a>(attrs: &'a [u8], key: &[u8]) -> Result<Option<&'a [u8]>, ()> {
     let mut i = 0;
     while i < attrs.len() {
         while i < attrs.len() && (attrs[i] == b' ' || attrs[i] == b';') {
@@ -81,7 +84,10 @@ fn gtf_attribute<'a>(attrs: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
                 // a backslash escapes the next byte
                 i += if attrs[i] == b'\\' { 2 } else { 1 };
             }
-            let end = i.min(attrs.len());
+            if i >= attrs.len() {
+                return Err(());
+            }
+            let end = i;
             i = end + 1;
             &attrs[start..end]
         } else {
@@ -92,10 +98,10 @@ fn gtf_attribute<'a>(attrs: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
             attrs[start..i].trim_ascii_end()
         };
         if this_key == key {
-            return Some(value);
+            return Ok(Some(value));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Transcripts from the `transcript` and `exon` records of a GTF stream: each transcript's
@@ -107,6 +113,9 @@ fn load_gtf_transcripts(mut reader: impl std::io::BufRead) -> anyhow::Result<Vec
     let mut transcripts: Vec<Transcript> = Vec::new();
     let mut line = Vec::new();
     let mut line_no = 0u64;
+    // Records that are not where their transcript's first record is: kept, as bramble's
+    // loader keeps them, and reported.
+    let (mut elsewhere, mut first_elsewhere) = (0u64, None);
     loop {
         line.clear();
         if reader.read_until(b'\n', &mut line)? == 0 {
@@ -148,7 +157,14 @@ fn load_gtf_transcripts(mut reader: impl std::io::BufRead) -> anyhow::Result<Vec
             _ => anyhow::bail!("GTF line {line_no}: bad strand"),
         };
         let _frame = col()?;
+        if start >= end {
+            anyhow::bail!("GTF line {line_no}: the record ends before it starts");
+        }
         let id = gtf_attribute(col()?, b"transcript_id")
+            .map_err(|()| {
+                anyhow::anyhow!("GTF line {line_no}: an attribute's quote is not closed")
+            })?
+            .filter(|id| !id.is_empty())
             .ok_or_else(|| anyhow::anyhow!("GTF line {line_no}: missing transcript_id"))?;
         let at = match index.get(id) {
             Some(&at) => at,
@@ -163,9 +179,23 @@ fn load_gtf_transcripts(mut reader: impl std::io::BufRead) -> anyhow::Result<Vec
                 transcripts.len() - 1
             }
         };
-        if feature == b"exon" {
-            transcripts[at].exons.push(Exon { start, end });
+        let tx = &mut transcripts[at];
+        if tx.strand != strand || tx.seqname.as_bytes() != seqname {
+            if elsewhere == 0 {
+                first_elsewhere = Some((line_no, tx.id.clone()));
+            }
+            elsewhere += 1;
         }
+        if feature == b"exon" {
+            tx.exons.push(Exon { start, end });
+        }
+    }
+    if let Some((line, id)) = first_elsewhere {
+        tracing::warn!(
+            "the annotation has {elsewhere} records on another sequence or strand than their \
+             transcript's first record (the first is on line {line}, transcript {id}); a \
+             transcript ID should name one transcript at one locus"
+        );
     }
     Ok(transcripts)
 }
@@ -530,8 +560,66 @@ mod tests {
                 ("T2", "chr2", '-', vec![(5, 10)]),
             ]
         );
-        let no_id = "chr1\ts\texon\t1\t2\t.\t+\t.\tgene_id \"G\";\n";
-        assert!(load_gtf_transcripts(no_id.as_bytes()).is_err());
+    }
+
+    /// A damaged GTF is an error that names the line, never a panic or a silent result.
+    #[test]
+    fn damaged_gtf_is_an_error() {
+        let ex = |c: &str, a: &str| format!("chr1\ts\texon\t{c}\t.\t+\t.\t{a}\n");
+        let good = ex("11\t30", "transcript_id \"T1\";");
+        let bad_strand = good.replace("\t+\t", "\tx\t");
+        let spaces = good.replace('\t', " ");
+        let cut = format!("{good}chr1\ts\texon\t40\t");
+        for (what, gtf, says) in [
+            (
+                "no transcript_id",
+                ex("11\t30", "gene_id \"G\";"),
+                "missing transcript_id",
+            ),
+            (
+                "empty transcript_id",
+                ex("11\t30", "transcript_id \"\";"),
+                "missing transcript_id",
+            ),
+            (
+                "GFF3 attributes",
+                ex("11\t30", "ID=e1;Parent=T1"),
+                "missing transcript_id",
+            ),
+            (
+                "open quote",
+                ex("11\t30", "transcript_id \"T1"),
+                "quote is not closed",
+            ),
+            ("start 0", ex("0\t30", "transcript_id \"T1\";"), "bad start"),
+            ("letters", ex("a\tb", "transcript_id \"T1\";"), "bad start"),
+            (
+                "end too large",
+                ex("11\t99999999999", "transcript_id \"T1\";"),
+                "bad end",
+            ),
+            (
+                "end before start",
+                ex("30\t11", "transcript_id \"T1\";"),
+                "ends before it starts",
+            ),
+            ("strand", bad_strand, "bad strand"),
+            ("spaces for tabs", spaces, "fewer than 9 columns"),
+            ("cut short", cut, "line 2: fewer than 9 columns"),
+            (
+                "not text",
+                "\u{1f}\u{8}\0\0\n\u{7}".to_string(),
+                "fewer than 9 columns",
+            ),
+        ] {
+            let err = load_gtf_transcripts(gtf.as_bytes()).expect_err(what);
+            assert!(err.to_string().contains(says), "{what}: {err}");
+        }
+        // Read without complaint: an empty file, blank lines, and a record that is not a
+        // transcript or an exon, whatever its columns hold.
+        assert!(load_gtf_transcripts(&b""[..]).unwrap().is_empty());
+        let odd = format!("\n{good}\nchr1\ts\tCDS\ta\tb\t.\t+\t.\tx\n");
+        assert_eq!(load_gtf_transcripts(odd.as_bytes()).unwrap().len(), 1);
     }
 
     /// On the GTF files named in `OARFISH_TEST_GTFS` (colon-separated), this loader and
