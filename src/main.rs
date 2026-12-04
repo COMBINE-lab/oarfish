@@ -51,6 +51,25 @@ use crate::util::{
     binomial_probability::binomial_continuous_prob, kde_utils, logistic_probability::logistic_prob,
 };
 
+/// The header whose names the output files hold: with `--gencode`, each cut at its first
+/// `|`. Reference signatures are computed from the header as given, before this.
+fn output_header(header: Header, args: &Args) -> anyhow::Result<Header> {
+    if args.gencode {
+        crate::util::aligner::gencode_names(&header)
+    } else {
+        Ok(header)
+    }
+}
+
+/// The transcript names of a header, in order.
+fn names_of(header: &Header) -> Vec<String> {
+    header
+        .reference_sequences()
+        .iter()
+        .map(|(rseq, _)| rseq.to_string())
+        .collect()
+}
+
 fn get_txp_info_from_header(
     header: &Header,
     args: &Args,
@@ -245,6 +264,12 @@ fn run_genome_alignments(args: &Args, filter_opts: AlignmentFilters) -> anyhow::
 
     let seqcol_digest = digest_utils::digest_from_header(&txp_header)?;
     let digest: NamedDigestVec = vec![("transcriptome_digest".to_string(), seqcol_digest)].into();
+    let txp_header = output_header(txp_header, args)?;
+    let txps_name = if args.gencode {
+        names_of(&txp_header)
+    } else {
+        txps_name
+    };
 
     bulk::quantify_genome_alignments_from_bam(
         &genome_header,
@@ -353,6 +378,12 @@ fn run_genome_reads(args: &mut Args, filter_opts: AlignmentFilters) -> anyhow::R
 
     let seqcol_digest = digest_utils::digest_from_header(&txp_header)?;
     let digest: NamedDigestVec = vec![("transcriptome_digest".to_string(), seqcol_digest)].into();
+    let txp_header = output_header(txp_header, args)?;
+    let txps_name = if args.gencode {
+        names_of(&txp_header)
+    } else {
+        txps_name
+    };
 
     bulk::quantify_genome_raw_reads(
         &txp_header,
@@ -510,6 +541,7 @@ fn main() -> anyhow::Result<()> {
         let path = args.alignments.clone().expect("RAD input is --alignments");
         let header = rad_input::sam_header(&rad)?;
         let digest = digest_utils::digest_from_header(&header)?;
+        let header = output_header(header, &args)?;
         let (mut txps, txps_name) = get_txp_info_from_header(&header, &args)?;
         rad_input::quantify(
             &path,
@@ -600,6 +632,10 @@ fn main() -> anyhow::Result<()> {
 
     // where we'll write down the per-transcript information we need
     // to track.
+    // A BAM file's signature is of its header as given, computed below.
+    let given_header = (args.gencode && digest.is_none()).then(|| header.clone());
+    let header = output_header(header, &args)?;
+    let digest_header = given_header.as_ref().unwrap_or(&header);
     let (mut txps, txps_name) = get_txp_info_from_header(&header, &args)?;
 
     if args.single_cell {
@@ -627,7 +663,7 @@ fn main() -> anyhow::Result<()> {
             Some(d) => d,
             None => vec![(
                 "bam_digest".to_string(),
-                digest_utils::digest_from_header(&header)?,
+                digest_utils::digest_from_header(digest_header)?,
             )]
             .into(),
         };
@@ -645,9 +681,11 @@ fn main() -> anyhow::Result<()> {
         std::thread::scope(|scope| {
             let digest = match digest {
                 Some(d) => d.into(),
-                None => {
-                    digest_utils::DeferredDigest::spawn_from_header(scope, &header, "bam_digest")
-                }
+                None => digest_utils::DeferredDigest::spawn_from_header(
+                    scope,
+                    digest_header,
+                    "bam_digest",
+                ),
             };
             bulk::quantify_bulk_alignments_from_bam(
                 &header,

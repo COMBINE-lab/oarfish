@@ -701,6 +701,12 @@ pub struct Args {
     )]
     pub infer_genes: bool,
 
+    /// name each transcript in the output by its name up to the first `|` (for GENCODE FASTA
+    /// headers, `transcript|gene|...`, the transcript ID) instead of the whole name; in every
+    /// mode
+    #[arg(long)]
+    pub gencode: bool,
+
     /// sequencing technology in which to expect reads if using mapping based mode
     #[arg(
         long,

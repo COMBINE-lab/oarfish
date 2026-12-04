@@ -5,20 +5,19 @@ description: How oarfish maps raw reads in process, with spearfish (the default)
 
 For raw-read input (`--reads`), `oarfish` maps in process, with one of two mappers. [spearfish](https://github.com/COMBINE-lab/spearfish) is the default. `--mapper rammap` selects [rammap](https://github.com/jwanglab/rammap), a pure-Rust long-read mapper, which was the default through oarfish 0.13. Each mapper has its own index format. An index built for rammap (or a minimap2 `.mmi`) given as `--index` or `--genome` is recognized and mapped with rammap when `--mapper` is not given, so commands that reuse such an index run as before; to move to spearfish, build the index again. The two mappers score alignments differently, so their estimates differ: quantify the samples of one study with one mapper. Externally produced BAMs (`--alignments`, `--genome-alignments`) are still fully supported, from `minimap2`, `pbmm2`, `spearfish map-spliced` or any compatible aligner.
 
-## rammap
+## Transcript names
 
-With `--mapper rammap`, the `--seq-tech` value selects the mapping preset:
+With either mapper, a transcript is named in the output by its FASTA ID: the header up to the
+first whitespace. For GENCODE headers, `transcript|gene|...`, that is the whole string with every
+`|` field. `--gencode` cuts each name at its first `|`, which leaves the transcript ID. It works in
+every mode, also for a BAM or RAD file whose names are whole headers, and changes only the names
+in the output files. Genome mode names transcripts by the annotation's transcript IDs, which
+usually hold no `|`.
 
-| `--seq-tech` | transcriptome preset (`--annotated`/`--index`) | genome preset (`--genome`) |
-|--------------|-----------------------------------------------|----------------------------|
-| `ont-cdna`   | `map-ont`  | `splice`     |
-| `ont-drna`   | `map-ont`  | `splice`     |
-| `pac-bio`    | `map-pb`   | `splice`     |
-| `pac-bio-hifi` | `map-hifi` | `splice:hq` |
-
-### Bounding peak memory
-
-The mapper retains a per-thread DP alignment-scratch buffer between reads to avoid reallocation. Rare reads with large unaligned gaps can produce very large buffers, and at high thread counts the retained per-thread high-water marks can dominate peak RSS. `oarfish` caps that buffer at 128 MB by default (frees larger one-off buffers instead of pinning them), which on our genome benchmark cut peak RSS by ~20% with bit-identical output. Tune it with `--dp-cache-cap-mb <MB>` (or the `RAMMAP_DP_CACHE_CAP_MB` environment variable); pass `0` to disable the cap and restore the previous unbounded behavior.
+A spearfish index stores the names it was built with. One written by oarfish holds the whole IDs.
+One written by `spearfish index`, or by oarfish 0.13 and earlier, holds the IDs cut at the first
+`|`, and so does a RAD file mapped against it; they are quantified under those names, which
+`--gencode` leaves as they are.
 
 ## spearfish
 
@@ -49,7 +48,8 @@ accuracy suffers. The labels can come from:
 
 - **the FASTA headers**: GENCODE-style IDs, `transcript|gene|...`, give each transcript its gene;
 - **a transcript-to-gene table**: `--t2g FILE` (whitespace-separated `transcript gene` per line;
-  further columns are ignored) replaces the genes in the headers, for other FASTAs;
+  further columns are ignored) takes precedence over the genes in the headers, and serves
+  other FASTAs; it may name a transcript by its whole FASTA ID or by the ID up to the first `|`;
 - **gene inference**: `--infer-genes` groups transcripts that share sequence, for a transcriptome
   without a gene annotation (spearfish's gene inference, with its default settings).
 
@@ -185,3 +185,18 @@ To keep the mappings, map with spearfish itself and quantify the RAD file:
 $ spearfish map transcripts.sfi sample1_reads.fq.gz --preset ont -t 16 --rad sample1.rad
 $ oarfish -a sample1.rad -j 16 -o sample1
 ```
+
+## rammap
+
+With `--mapper rammap`, the `--seq-tech` value selects the mapping preset:
+
+| `--seq-tech` | transcriptome preset (`--annotated`/`--index`) | genome preset (`--genome`) |
+|--------------|-----------------------------------------------|----------------------------|
+| `ont-cdna`   | `map-ont`  | `splice`     |
+| `ont-drna`   | `map-ont`  | `splice`     |
+| `pac-bio`    | `map-pb`   | `splice`     |
+| `pac-bio-hifi` | `map-hifi` | `splice:hq` |
+
+### Bounding peak memory
+
+The mapper retains a per-thread DP alignment-scratch buffer between reads to avoid reallocation. Rare reads with large unaligned gaps can produce very large buffers, and at high thread counts the retained per-thread high-water marks can dominate peak RSS. `oarfish` caps that buffer at 128 MB by default (frees larger one-off buffers instead of pinning them), which on our genome benchmark cut peak RSS by ~20% with bit-identical output. Tune it with `--dp-cache-cap-mb <MB>` (or the `RAMMAP_DP_CACHE_CAP_MB` environment variable); pass `0` to disable the cap and restore the previous unbounded behavior.
