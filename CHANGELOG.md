@@ -29,9 +29,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (or minimap2) index given as `--index` or `--genome` without `--mapper` is recognized and
   mapped with rammap, so commands that reuse a saved index run as before. `--only-index`
   without `--mapper` now writes a spearfish index. BAM and RAD input are not affected.
+- `--best-n` now also sets the alignments per read that spearfish passes on in genome read
+  mode (default 5, which was a fixed limit). rammap's default of 100 is unchanged.
+- `--dp-cache-cap-mb`, a setting of rammap, now warns when spearfish maps the reads.
 
 ### Added
 
+- **`--max-intron`, `--sensitive` and `--short-introns`** for the spearfish mapper in genome
+  read mode: the longest intron (default 200000), a wider search among near-identical copies
+  of a gene, and whether skips of 40 to 60 bases can be introns. They are spearfish's options
+  of the same names; its defaults are unchanged.
 - **Genome read mode with `--mapper spearfish`.** `--reads` with `--genome` (a FASTA, or an index
   from `spearfish index --genome`) and `--annotation` now also runs with spearfish's spliced
   mapper. Each read's exon blocks go straight to the projection: no base-level alignment and

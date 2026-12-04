@@ -103,7 +103,8 @@ raw read mode:
                                moves: the weights only (quant), the mapping (mapping), or nothing (off, as
                                spearfish 0.2.1) [default: preset's, quant] [possible values: quant, mapping, off]
       --seq-tech <SEQ_TECH>    [possible values: ont-cdna, ont-drna, pac-bio, pac-bio-hifi]
-      --best-n <BEST_N>        max secondary mappings to consider [default: 100]
+      --best-n <N>             most alignments per read a mapper passes on (rammap: 100; spearfish
+                               in genome read mode: 5)
       --dp-cache-cap-mb <DP_CACHE_CAP_MB>
                                cap (MB) on the per-thread DP scratch buffer the mapper retains; bounds peak
                                RSS. Unset = default 128 MB / `RAMMAP_DP_CACHE_CAP_MB` env var; `0` = unbounded

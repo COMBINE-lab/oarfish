@@ -26,6 +26,16 @@ By default (or with `--mapper spearfish`), read mode maps with [spearfish](https
 
 In genome read mode, `--genome` is a genome FASTA (indexed at the start of the run) or an index built by `spearfish index --genome`. spearfish maps each read spliced and reports its exon blocks; it aligns no base inside an exon. The projection needs only the blocks, so they go to it directly, with no SAM or BAM record in between. The annotation's transcripts are given to the mapper as known splice sites and introns (`--junctions` replaces them, `--ignore-annotation-junctions` turns them off). The estimates are those oarfish gets from a BAM file written by `spearfish map-spliced --secondary 4` and passed as `--genome-alignments`. Soft-clip rescue needs the genome sequence, which a spearfish index does not hand over: pass `--genome-fasta`, or give `--genome` as a FASTA.
 
+Three of the spliced mapper's settings describe the genome and can be given to oarfish:
+
+| Option | Default | Change it when |
+|--------|---------|----------------|
+| `--max-intron BASES` | 200000 | the genome's introns are much shorter (20000 for yeast) or longer ones should be followed |
+| `--sensitive` | off | the genome has families of near-identical genes and their separation matters more than speed |
+| `--short-introns auto\|always\|never` | `auto` | a short-intron genome has a sparse annotation (`always`) |
+
+For the mapper's other thresholds, map with `spearfish map-spliced --secondary 4 --bam` and give oarfish the file as `--genome-alignments`; the [spearfish documentation](https://combine-lab.github.io/spearfish/guide/genome-options/) lists them.
+
 ### The spearfish index
 
 spearfish builds its index from `--annotated`/`--novel` in a few seconds; `--index-out transcripts.sfi` also writes it to a file (with `--only-index`, without quantifying), and `--index transcripts.sfi` opens a saved one instead of building it, memory-mapped. Reusing a saved index skips reading the FASTA and building, and lowers peak memory (by about 2.6 GB for a human transcriptome).

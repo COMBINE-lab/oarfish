@@ -283,6 +283,20 @@ fn parse_display_thresh(s: &str) -> anyhow::Result<f64> {
     }
 }
 
+/// `--best-n` where it is not given: rammap's secondary mappings per read.
+pub const RAMMAP_BEST_N: usize = 100;
+/// `--best-n` where it is not given: spearfish's alignments per read in genome read mode.
+/// On simulated human reads, estimates did not change with more.
+pub const SPEARFISH_GENOME_BEST_N: usize = 5;
+
+/// `--short-introns`: spearfish's rule for skips too short to be surely introns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum, Serialize)]
+pub enum ShortIntrons {
+    Auto,
+    Always,
+    Never,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum, Serialize)]
 pub enum MapperBackend {
     Rammap,
@@ -583,6 +597,36 @@ pub struct Args {
     #[arg(long, help_heading = "genome mode", hide = true)]
     pub ignore_annotation_junctions: bool,
 
+    /// with the spearfish mapper in genome read mode, the longest intron (default 200000):
+    /// seed matches further apart on the genome are not joined. Lower it for a compact genome
+    /// (20000 for yeast), raise it where longer introns should be followed.
+    #[arg(
+        long,
+        value_name = "BASES",
+        help_heading = "genome mode",
+        requires = "genome"
+    )]
+    pub max_intron: Option<u32>,
+
+    /// with the spearfish mapper in genome read mode, search wider for each read's place:
+    /// more candidate alignments per read and weak candidates kept longer. Places reads
+    /// better among near-identical copies of a gene; slower.
+    #[arg(long, help_heading = "genome mode", requires = "genome")]
+    pub sensitive: bool,
+
+    /// with the spearfish mapper in genome read mode, whether a skip of 40 to 60 bases that
+    /// is not a known intron can be an intron: `auto` (the default: yes without known
+    /// introns; with them, only if 1% or more are that short), `always` (a short-intron
+    /// genome with a sparse annotation) or `never`.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "WHEN",
+        help_heading = "genome mode",
+        requires = "genome"
+    )]
+    pub short_introns: Option<ShortIntrons>,
+
     /// spread (`beta`) used to convert bramble similarity scores into alignment
     /// probabilities in genome mode: `prob = exp((sim - best_sim) * beta)`.
     #[arg(long, hide = true, default_value_t = 10.0)]
@@ -755,14 +799,18 @@ pub struct Args {
     #[arg(long, value_enum, requires = "reads", help_heading = "raw read mode")]
     pub orient_evidence: Option<OrientEvidence>,
 
-    /// maximum number of secondary mappings to consider when mapping reads to the transcriptome
+    /// the most alignments per read that a mapper passes on. rammap: its secondary mappings
+    /// (default 100). spearfish in genome read mode: the primary alignment and the read's
+    /// other loci (default 5; raise it for reads from large families of near-identical
+    /// genes). spearfish to a transcriptome reports every compatible transcript, whatever
+    /// this is.
     #[arg(
         long,
-        default_value_t = 100,
+        value_name = "N",
         requires = "reads",
         help_heading = "raw read mode"
     )]
-    pub best_n: usize,
+    pub best_n: Option<usize>,
 
     /// cap (in MB) on the per-thread DP alignment-scratch buffer the rammap mapper
     /// retains between reads; bounds peak RSS at high thread counts. Unset = use the
@@ -1418,6 +1466,38 @@ mod tests {
         assert_eq!(
             with(&[&genome[..], &[sfi]].concat()),
             (Some(Spearfish), false)
+        );
+    }
+
+    /// The spliced mapper's genome settings parse in genome read mode, and need `--genome`.
+    #[test]
+    fn genome_mapper_settings_parse() {
+        let base = [
+            "oarfish",
+            "-o",
+            "out",
+            "--reads",
+            "r.fq",
+            "--seq-tech",
+            "ont-cdna",
+            "--annotation",
+            "a.gtf",
+        ];
+        let set = [
+            "--max-intron",
+            "20000",
+            "--sensitive",
+            "--short-introns",
+            "always",
+        ];
+        let a = Args::try_parse_from([&base[..], &["--genome", "g.fa"], &set[..]].concat())
+            .expect("valid arguments");
+        assert_eq!(a.max_intron, Some(20000));
+        assert!(a.sensitive);
+        assert_eq!(a.short_introns, Some(super::ShortIntrons::Always));
+        assert!(
+            Args::try_parse_from([&base[..2], &["--alignments", "a.bam"], &set[..]].concat())
+                .is_err()
         );
     }
 
