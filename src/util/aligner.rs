@@ -110,7 +110,8 @@ fn get_aligner_from_index(args: &mut Args) -> anyhow::Result<HeaderReaderAligner
     rammap_set_index_threads(args.threads.max(1));
     let preset = rammap_txome_preset(&args.seq_tech)?;
     let mut aligner = rammap::api::Aligner::from_index(idx_str, preset)?;
-    aligner.options_mut().filtering.best_n = args.best_n as i32;
+    aligner.options_mut().filtering.best_n =
+        args.best_n.unwrap_or(crate::prog_opts::RAMMAP_BEST_N) as i32;
     aligner.options_mut().filtering.seed = 11;
 
     let n_seq = aligner.index().seqs.len();
@@ -553,7 +554,8 @@ pub(crate) fn get_aligner_from_args(args: &mut Args) -> anyhow::Result<HeaderRea
     let preset = rammap_txome_preset(&args.seq_tech)?;
     let mut aligner = rammap::api::Aligner::from_fasta(&input_path, preset)?;
     // up to best_n secondary mappings; fixed mapping seed.
-    aligner.options_mut().filtering.best_n = args.best_n as i32;
+    aligner.options_mut().filtering.best_n =
+        args.best_n.unwrap_or(crate::prog_opts::RAMMAP_BEST_N) as i32;
     aligner.options_mut().filtering.seed = 11;
 
     let n_seq = aligner.index().seqs.len();
@@ -640,7 +642,8 @@ pub(crate) fn get_genome_aligner_from_args(
         );
         rammap::api::Aligner::from_index(genome_str, preset)?
     };
-    aligner.options_mut().filtering.best_n = args.best_n as i32;
+    aligner.options_mut().filtering.best_n =
+        args.best_n.unwrap_or(crate::prog_opts::RAMMAP_BEST_N) as i32;
     aligner.options_mut().filtering.seed = 11;
 
     // Load annotated splice junctions (the `--junc-bed` equivalent) if provided.
@@ -717,9 +720,24 @@ pub(crate) fn get_spearfish_genome_mapper_from_args(
         refnames.len().to_formatted_string(&Locale::en)
     );
     let mut opts = SpliceOptions::preset(preset);
-    // The primary and up to four secondary alignments per read: what a read's other loci
-    // add to quantification is in the first few.
-    opts.max_hits = args.best_n.clamp(1, 5);
+    // The primary and, by default, up to four secondary alignments per read: what a read's
+    // other loci add to quantification is in the first few.
+    opts.max_hits = args
+        .best_n
+        .unwrap_or(crate::prog_opts::SPEARFISH_GENOME_BEST_N)
+        .max(1);
+    if let Some(n) = args.max_intron {
+        opts.max_intron = n;
+    }
+    opts.sensitive = args.sensitive;
+    if let Some(w) = args.short_introns {
+        use crate::prog_opts::ShortIntrons as W;
+        opts.short_introns = match w {
+            W::Auto => spearfish::genome::ShortIntrons::Auto,
+            W::Always => spearfish::genome::ShortIntrons::Always,
+            W::Never => spearfish::genome::ShortIntrons::Never,
+        };
+    }
     Ok((
         std::sync::Arc::new(SplicedMapper::new(index, &opts)),
         refnames,
@@ -777,7 +795,8 @@ pub(crate) fn get_aligner_from_fastas(
 
     let preset = rammap_txome_preset(&args.seq_tech)?;
     let mut aligner = rammap::api::Aligner::from_fasta(&input_path, preset)?;
-    aligner.options_mut().filtering.best_n = args.best_n as i32;
+    aligner.options_mut().filtering.best_n =
+        args.best_n.unwrap_or(crate::prog_opts::RAMMAP_BEST_N) as i32;
     aligner.options_mut().filtering.seed = 11;
 
     let n_seq = aligner.index().seqs.len();

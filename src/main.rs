@@ -440,6 +440,18 @@ fn main() -> anyhow::Result<()> {
         anyhow::bail!("--orient-evidence needs --mapper spearfish");
     } else if args.t2g.is_some() || args.infer_genes {
         anyhow::bail!("--t2g and --infer-genes need --mapper spearfish");
+    } else if args.max_intron.is_some() || args.sensitive || args.short_introns.is_some() {
+        anyhow::bail!(
+            "--max-intron, --sensitive and --short-introns are settings of the spearfish \
+             mapper in genome read mode (--reads with --genome, without --mapper rammap)"
+        );
+    }
+    if args.dp_cache_cap_mb.is_some()
+        && args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish)
+    {
+        tracing::warn!(
+            "--dp-cache-cap-mb is a setting of the rammap mapper; it has no effect here"
+        );
     }
     // The arenas are on by default where spearfish maps reads; `--bump-alloc=off` is no arenas.
     let arenas_asked_for = args.bump_alloc.is_some();
