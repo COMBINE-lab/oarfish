@@ -42,13 +42,141 @@ use crate::util::oarfish_types::{ProjectedAlnRecord, TranscriptInfo};
 /// [`bramble_rs::project_group`] (i.e. the input BAM header order, or the
 /// aligner target order). When `genome_fasta` is provided, exon sequences are
 /// loaded so bramble can perform soft-clip rescue.
+/// The transcripts of an annotation, as bramble's own loader gives them. A GTF file is read
+/// here, since only three of its columns and one attribute are needed and bramble's loader
+/// decodes every attribute of every record, which for a large annotation takes several times
+/// as long as everything else before mapping; any other file goes to bramble's loader.
+pub fn load_annotation_transcripts(path: &Path) -> anyhow::Result<Vec<Transcript>> {
+    let is_gtf = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("gtf"));
+    if is_gtf {
+        let file = std::fs::File::open(path)?;
+        load_gtf_transcripts(std::io::BufReader::with_capacity(1 << 20, file))
+    } else {
+        load_transcripts(path)
+    }
+}
+
+/// The value of the first `key` attribute in a GTF attribute column (`key "value"; ...`).
+fn gtf_attribute<'a>(attrs: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+    let mut i = 0;
+    while i < attrs.len() {
+        while i < attrs.len() && (attrs[i] == b' ' || attrs[i] == b';') {
+            i += 1;
+        }
+        let key_start = i;
+        while i < attrs.len() && attrs[i] != b' ' && attrs[i] != b';' {
+            i += 1;
+        }
+        let this_key = &attrs[key_start..i];
+        while i < attrs.len() && attrs[i] == b' ' {
+            i += 1;
+        }
+        let value = if attrs.get(i) == Some(&b'"') {
+            let start = i + 1;
+            i = start;
+            while i < attrs.len() && attrs[i] != b'"' {
+                // a backslash escapes the next byte
+                i += if attrs[i] == b'\\' { 2 } else { 1 };
+            }
+            let end = i.min(attrs.len());
+            i = end + 1;
+            &attrs[start..end]
+        } else {
+            let start = i;
+            while i < attrs.len() && attrs[i] != b';' {
+                i += 1;
+            }
+            attrs[start..i].trim_ascii_end()
+        };
+        if this_key == key {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// Transcripts from the `transcript` and `exon` records of a GTF stream: each transcript's
+/// sequence and strand from its first record, its exons in file order, 1-based with the end
+/// one past the last base (bramble's convention).
+fn load_gtf_transcripts(mut reader: impl std::io::BufRead) -> anyhow::Result<Vec<Transcript>> {
+    use bramble_rs::annotation::Exon;
+    let mut index: std::collections::HashMap<Vec<u8>, usize> = std::collections::HashMap::new();
+    let mut transcripts: Vec<Transcript> = Vec::new();
+    let mut line = Vec::new();
+    let mut line_no = 0u64;
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        line_no += 1;
+        let rec = line.trim_ascii_end();
+        if rec.is_empty() || rec[0] == b'#' {
+            continue;
+        }
+        let mut cols = rec.splitn(9, |&b| b == b'\t');
+        let mut col = || {
+            cols.next()
+                .ok_or_else(|| anyhow::anyhow!("GTF line {line_no}: fewer than 9 columns"))
+        };
+        let seqname = col()?;
+        let _source = col()?;
+        let feature = col()?;
+        if feature != b"transcript" && feature != b"exon" {
+            continue;
+        }
+        let coord = |b: &[u8], what: &str| -> anyhow::Result<u32> {
+            std::str::from_utf8(b)
+                .ok()
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|&v| v >= 1)
+                .ok_or_else(|| anyhow::anyhow!("GTF line {line_no}: bad {what}"))
+        };
+        let start = coord(col()?, "start")?;
+        let end = coord(col()?, "end")?
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("GTF line {line_no}: end out of range"))?;
+        let _score = col()?;
+        let strand = match col()? {
+            b"+" => '+',
+            b"-" => '-',
+            b"." => '.',
+            b"?" => '?',
+            _ => anyhow::bail!("GTF line {line_no}: bad strand"),
+        };
+        let _frame = col()?;
+        let id = gtf_attribute(col()?, b"transcript_id")
+            .ok_or_else(|| anyhow::anyhow!("GTF line {line_no}: missing transcript_id"))?;
+        let at = match index.get(id) {
+            Some(&at) => at,
+            None => {
+                index.insert(id.to_vec(), transcripts.len());
+                transcripts.push(Transcript {
+                    id: String::from_utf8_lossy(id).into_owned(),
+                    seqname: String::from_utf8_lossy(seqname).into_owned(),
+                    strand,
+                    exons: Vec::new(),
+                });
+                transcripts.len() - 1
+            }
+        };
+        if feature == b"exon" {
+            transcripts[at].exons.push(Exon { start, end });
+        }
+    }
+    Ok(transcripts)
+}
+
 pub fn load_g2t(
     annotation: &Path,
     refnames: &[String],
     rescue_fasta: Option<FastaDb>,
 ) -> anyhow::Result<G2TTree> {
     info!("loading annotation from {}", annotation.display());
-    let transcripts = load_transcripts(annotation)
+    let transcripts = load_annotation_transcripts(annotation)
         .with_context(|| format!("failed to load annotation {}", annotation.display()))?;
     info!("loaded {} transcripts from annotation", transcripts.len());
     build_g2t_from_transcripts(&transcripts, refnames, rescue_fasta)
@@ -370,4 +498,71 @@ pub fn mapping_to_genomic_alignment(
         mate_is_unmapped: false,
         read_len,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gtf_transcripts_are_read() {
+        let gtf = concat!(
+            "#!comment\n",
+            "chr1\tsrc\tgene\t11\t90\t.\t+\t.\tgene_id \"G1\";\n",
+            "chr1\tsrc\ttranscript\t11\t90\t.\t+\t.\tgene_id \"G1\"; transcript_id \"T1.1\"; tag \"a;b\";\n",
+            "chr1\tsrc\texon\t11\t30\t.\t+\t.\tgene_id \"G1\"; ref_transcript_id \"X\"; transcript_id \"T1.1\";\n",
+            "chr1\tsrc\tCDS\t11\t30\t.\t+\t0\tgene_id \"G1\"; transcript_id \"T1.1\";\n",
+            "chr1\tsrc\texon\t71\t90\t.\t+\t.\ttranscript_id \"T1.1\"\n",
+            "chr2\tsrc\texon\t5\t9\t.\t-\t.\ttranscript_id T2; gene_id G2;\r\n",
+        );
+        let txs = load_gtf_transcripts(gtf.as_bytes()).unwrap();
+        let got: Vec<_> = txs
+            .iter()
+            .map(|t| {
+                let exons: Vec<_> = t.exons.iter().map(|e| (e.start, e.end)).collect();
+                (t.id.as_str(), t.seqname.as_str(), t.strand, exons)
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("T1.1", "chr1", '+', vec![(11, 31), (71, 91)]),
+                ("T2", "chr2", '-', vec![(5, 10)]),
+            ]
+        );
+        let no_id = "chr1\ts\texon\t1\t2\t.\t+\t.\tgene_id \"G\";\n";
+        assert!(load_gtf_transcripts(no_id.as_bytes()).is_err());
+    }
+
+    /// On the GTF files named in `OARFISH_TEST_GTFS` (colon-separated), this loader and
+    /// bramble's give the same transcripts.
+    #[test]
+    #[ignore]
+    fn gtf_loader_matches_bramble() {
+        let Ok(paths) = std::env::var("OARFISH_TEST_GTFS") else {
+            return;
+        };
+        for p in paths.split(':') {
+            let key = |mut v: Vec<Transcript>| {
+                v.sort_by(|a, b| a.id.cmp(&b.id));
+                v.into_iter()
+                    .map(|t| {
+                        let exons: Vec<_> = t.exons.iter().map(|e| (e.start, e.end)).collect();
+                        (t.id, t.seqname, t.strand, exons)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let t = std::time::Instant::now();
+            let ours = key(load_annotation_transcripts(Path::new(p)).unwrap());
+            let t_ours = t.elapsed();
+            let t = std::time::Instant::now();
+            let theirs = key(load_transcripts(Path::new(p)).unwrap());
+            eprintln!(
+                "{p}: {} transcripts, {t_ours:.1?} here, {:.1?} bramble",
+                ours.len(),
+                t.elapsed()
+            );
+            assert!(ours == theirs, "{p}: transcripts differ");
+        }
+    }
 }

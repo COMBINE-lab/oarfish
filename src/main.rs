@@ -300,7 +300,7 @@ fn run_genome_reads(args: &mut Args, filter_opts: AlignmentFilters) -> anyhow::R
     // parse the annotation once; reused for both junction extraction and the
     // genome->transcriptome index.
     info!("loading annotation from {}", annotation.display());
-    let transcripts = bramble_rs::annotation::load_transcripts(&annotation)?;
+    let transcripts = projection::load_annotation_transcripts(&annotation)?;
     info!("loaded {} transcripts from annotation", transcripts.len());
 
     let spearfish = args.mapper == Some(crate::prog_opts::MapperBackend::Spearfish);
