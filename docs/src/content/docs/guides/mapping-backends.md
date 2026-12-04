@@ -5,21 +5,6 @@ description: How oarfish maps raw reads in process, with spearfish (the default)
 
 For raw-read input (`--reads`), `oarfish` maps in process, with one of two mappers. [spearfish](https://github.com/COMBINE-lab/spearfish) is the default. `--mapper rammap` selects [rammap](https://github.com/jwanglab/rammap), a pure-Rust long-read mapper, which was the default through oarfish 0.13. Each mapper has its own index format. An index built for rammap (or a minimap2 `.mmi`) given as `--index` or `--genome` is recognized and mapped with rammap when `--mapper` is not given, so commands that reuse such an index run as before; to move to spearfish, build the index again. The two mappers score alignments differently, so their estimates differ: quantify the samples of one study with one mapper. Externally produced BAMs (`--alignments`, `--genome-alignments`) are still fully supported, from `minimap2`, `pbmm2`, `spearfish map-spliced` or any compatible aligner.
 
-## rammap
-
-With `--mapper rammap`, the `--seq-tech` value selects the mapping preset:
-
-| `--seq-tech` | transcriptome preset (`--annotated`/`--index`) | genome preset (`--genome`) |
-|--------------|-----------------------------------------------|----------------------------|
-| `ont-cdna`   | `map-ont`  | `splice`     |
-| `ont-drna`   | `map-ont`  | `splice`     |
-| `pac-bio`    | `map-pb`   | `splice`     |
-| `pac-bio-hifi` | `map-hifi` | `splice:hq` |
-
-### Bounding peak memory
-
-The mapper retains a per-thread DP alignment-scratch buffer between reads to avoid reallocation. Rare reads with large unaligned gaps can produce very large buffers, and at high thread counts the retained per-thread high-water marks can dominate peak RSS. `oarfish` caps that buffer at 128 MB by default (frees larger one-off buffers instead of pinning them), which on our genome benchmark cut peak RSS by ~20% with bit-identical output. Tune it with `--dp-cache-cap-mb <MB>` (or the `RAMMAP_DP_CACHE_CAP_MB` environment variable); pass `0` to disable the cap and restore the previous unbounded behavior.
-
 ## spearfish
 
 By default (or with `--mapper spearfish`), read mode maps with [spearfish](https://github.com/COMBINE-lab/spearfish), in process: a long-read transcriptome mapper that reports, for each read, every compatible transcript with its score difference from the best. It maps to a transcriptome, and in genome read mode (`--reads` with `--genome` and `--annotation`) to a genome.
@@ -185,3 +170,18 @@ To keep the mappings, map with spearfish itself and quantify the RAD file:
 $ spearfish map transcripts.sfi sample1_reads.fq.gz --preset ont -t 16 --rad sample1.rad
 $ oarfish -a sample1.rad -j 16 -o sample1
 ```
+
+## rammap
+
+With `--mapper rammap`, the `--seq-tech` value selects the mapping preset:
+
+| `--seq-tech` | transcriptome preset (`--annotated`/`--index`) | genome preset (`--genome`) |
+|--------------|-----------------------------------------------|----------------------------|
+| `ont-cdna`   | `map-ont`  | `splice`     |
+| `ont-drna`   | `map-ont`  | `splice`     |
+| `pac-bio`    | `map-pb`   | `splice`     |
+| `pac-bio-hifi` | `map-hifi` | `splice:hq` |
+
+### Bounding peak memory
+
+The mapper retains a per-thread DP alignment-scratch buffer between reads to avoid reallocation. Rare reads with large unaligned gaps can produce very large buffers, and at high thread counts the retained per-thread high-water marks can dominate peak RSS. `oarfish` caps that buffer at 128 MB by default (frees larger one-off buffers instead of pinning them), which on our genome benchmark cut peak RSS by ~20% with bit-identical output. Tune it with `--dp-cache-cap-mb <MB>` (or the `RAMMAP_DP_CACHE_CAP_MB` environment variable); pass `0` to disable the cap and restore the previous unbounded behavior.
