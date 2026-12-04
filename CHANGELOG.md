@@ -39,7 +39,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   transcript and exon records' coordinates and transcript IDs; on a large annotation this
   was most of the time before mapping began. The transcripts and the estimates are the
   same. The rows of the output files are now in the order of the transcripts in the GTF
-  (they were in an arbitrary fixed order). GFF3 files are read as before.
+  (they were in an arbitrary fixed order), so the order-dependent parts of the reference
+  signature in `meta_info.json` differ from those of earlier releases; the
+  `sorted_name_length_pairs` digest is the same. GFF3 files are read as before.
 - `--best-n` now also sets the alignments per read that spearfish passes on in genome read
   mode (default 5, which was a fixed limit). rammap's default of 100 is unchanged.
 - `--dp-cache-cap-mb`, a setting of rammap, now warns when spearfish maps the reads.
