@@ -29,6 +29,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (or minimap2) index given as `--index` or `--genome` without `--mapper` is recognized and
   mapped with rammap, so commands that reuse a saved index run as before. `--only-index`
   without `--mapper` now writes a spearfish index. BAM and RAD input are not affected.
+- **Transcript names do not depend on the mapper.** In transcriptome read mode with
+  spearfish, a transcript is now named by its whole FASTA ID (the header up to the first
+  whitespace), as with rammap. It was named by the ID up to the first `|`, which for
+  GENCODE headers is the transcript ID alone; `--gencode` (below) gives those names. An
+  index written by `spearfish index`, or by an earlier oarfish, holds the short names and
+  is quantified with them.
 - `--best-n` now also sets the alignments per read that spearfish passes on in genome read
   mode (default 5, which was a fixed limit). rammap's default of 100 is unchanged.
 - `--dp-cache-cap-mb`, a setting of rammap, now warns when spearfish maps the reads.
@@ -36,6 +42,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   0.4.0, and a lockfile without the yanked pin-project-lite 0.2.18. Estimates are unchanged.
 
 ### Added
+
+- `--gencode`: name each transcript in the output by its name up to the first `|` (for
+  GENCODE FASTA headers, `transcript|gene|...`, the transcript ID). It works in every mode,
+  with either mapper and with BAM or RAD input; estimates and the recorded reference
+  signature are the same with and without it.
+- `--t2g` may name a transcript by its whole FASTA ID as well as by the ID up to the first
+  `|`. As before, the table takes precedence over the genes in the FASTA headers.
 
 - **`--max-intron`, `--sensitive` and `--short-introns`** for the spearfish mapper in genome
   read mode: the longest intron (default 200000), a wider search among near-identical copies

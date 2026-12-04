@@ -187,7 +187,8 @@ pub(crate) fn is_spearfish_index(path: &std::path::Path) -> bool {
 
 /// Build (from `--annotated`/`--novel`) or open (`--index`, a spearfish `.sfi`) a spearfish
 /// index and mapper. The header lists transcripts in index order (= FASTA order), with
-/// spearfish's transcript names (FASTA IDs cut at the first `|`). With `--index-out`, the
+/// each transcript's FASTA ID (the header up to the first whitespace) as its name, as rammap
+/// names it; an index from `spearfish index` holds the IDs cut at the first `|`. With `--index-out`, the
 /// built index is written there (with the reference digests in oarfish's footer) and mapped
 /// from the file.
 fn get_spearfish_mapper(args: &mut Args) -> anyhow::Result<HeaderReaderAlignerDigest> {
@@ -240,12 +241,17 @@ fn get_spearfish_mapper(args: &mut Args) -> anyhow::Result<HeaderReaderAlignerDi
         };
         let t_read = std::time::Instant::now();
         let mut txs = Vec::new();
+        // The names the index and the output hold: the whole FASTA ID, whichever mapper maps.
+        // spearfish's own name (the ID up to the first `|`) is kept until the gene table,
+        // which names transcripts that way, has been applied.
+        let mut full_names = Vec::new();
         for f in [&args.annotated, &args.novel].into_iter().flatten() {
             let mut reader = needletail::parse_fastx_file(f)?;
             while let Some(rec) = reader.next() {
                 let rec = rec?;
                 let (name, gene) = spearfish::name_and_gene(&String::from_utf8_lossy(rec.id()));
                 txs.push((name, gene, rec.seq().into_owned()));
+                full_names.push(full_fasta_id(rec.id()));
             }
         }
         info!(
@@ -270,7 +276,26 @@ fn get_spearfish_mapper(args: &mut Args) -> anyhow::Result<HeaderReaderAlignerDi
             ..Default::default()
         };
         if let Some((path, table, hash)) = t2g {
-            let missing = spearfish::apply_t2g(&mut txs, &table);
+            // The table takes precedence over the genes in the headers. A transcript may be
+            // named there by its whole FASTA ID or by the ID up to the first `|`.
+            let mut missing = spearfish::apply_t2g(&mut txs, &table);
+            if missing > 0 {
+                let by_name: std::collections::HashMap<&str, &str> = table
+                    .lines()
+                    .filter_map(|l| {
+                        let mut f = l.split_whitespace();
+                        Some((f.next()?, f.next()?))
+                    })
+                    .collect();
+                for ((name, gene, _), full) in txs.iter_mut().zip(&full_names) {
+                    if let Some(g) = by_name.get(full.as_str())
+                        && !by_name.contains_key(name.as_str())
+                    {
+                        *gene = g.to_string();
+                        missing -= 1;
+                    }
+                }
+            }
             if missing > 0 {
                 warn!(
                     "{} transcripts are not in --t2g {}; their gene IDs come from the FASTA",
@@ -280,6 +305,9 @@ fn get_spearfish_mapper(args: &mut Args) -> anyhow::Result<HeaderReaderAlignerDi
             }
             input.genes_from = "t2g".to_string();
             input.t2g = Some((spearfish::provenance::absolute(path), hash));
+        }
+        for ((name, _, _), full) in txs.iter_mut().zip(full_names) {
+            *name = full;
         }
         let mut idx_opts = spearfish::IndexOptions::default();
         if args.infer_genes {
@@ -482,6 +510,38 @@ pub(crate) fn index_genes(index: &spearfish::Index) -> crate::prog_opts::IndexGe
         transcripts: Some(input.map_or(index.n_transcripts(), |i| i.transcripts)),
         has_gene_groups: Some(index.has_gene_groups()),
     }
+}
+
+/// A FASTA record's ID: its header up to the first whitespace.
+fn full_fasta_id(id: &[u8]) -> String {
+    String::from_utf8_lossy(id)
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// The header with each reference name cut at its first `|` (`--gencode`): for GENCODE-style
+/// FASTA headers, `transcript|gene|...`, the transcript ID.
+pub(crate) fn gencode_names(
+    header: &noodles_sam::header::Header,
+) -> anyhow::Result<noodles_sam::header::Header> {
+    let mut out = header.clone();
+    let refs = out.reference_sequences_mut();
+    refs.clear();
+    for (name, map) in header.reference_sequences() {
+        let full = String::from_utf8_lossy(name);
+        let short = full.split('|').next().unwrap_or("");
+        anyhow::ensure!(
+            !short.is_empty(),
+            "--gencode: the transcript name {full} is empty before its first `|`"
+        );
+        anyhow::ensure!(
+            refs.insert(short.into(), map.clone()).is_none(),
+            "--gencode: two transcripts are named {short} once their names are cut at the first `|`"
+        );
+    }
+    Ok(out)
 }
 
 fn spearfish_header(index: &spearfish::Index) -> anyhow::Result<noodles_sam::header::Header> {
@@ -919,6 +979,41 @@ mod tests {
 
     /// Without the end-fit options the options are the preset's, and each option sets its
     /// setting alone.
+    /// `--gencode` cuts each name at its first `|`, keeps order and lengths, and refuses
+    /// names that would collide.
+    #[test]
+    fn gencode_names_cut_at_the_first_pipe() {
+        let header = |names: &[&str]| {
+            let mut h = noodles_sam::header::Header::builder();
+            for (i, n) in names.iter().enumerate() {
+                h = h.add_reference_sequence(
+                    n.to_string(),
+                    HeaderMap::<header_val::map::ReferenceSequence>::new(
+                        NonZeroUsize::new(100 + i).unwrap(),
+                    ),
+                );
+            }
+            h.build()
+        };
+        let cut = gencode_names(&header(&["T1.1|G1|-|x|", "T2", "T3|G1"])).unwrap();
+        let got: Vec<(String, usize)> = cut
+            .reference_sequences()
+            .iter()
+            .map(|(n, m)| (n.to_string(), m.length().get()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("T1.1".to_string(), 100),
+                ("T2".to_string(), 101),
+                ("T3".to_string(), 102)
+            ]
+        );
+        assert!(gencode_names(&header(&["T1|G1", "T1|G2"])).is_err());
+        assert!(gencode_names(&header(&["|G1"])).is_err());
+        assert_eq!(full_fasta_id(b"T1.1|G1|-| some description"), "T1.1|G1|-|");
+    }
+
     #[test]
     fn end_fit_options_default_to_the_preset() {
         for (tech, p) in [
@@ -1200,6 +1295,31 @@ mod tests {
         assert_eq!(table.source, "t2g");
         assert_eq!(table.genes, Some(2));
         assert!(check_index_genes(&table).is_none());
+
+        // The table takes precedence over the genes in GENCODE-style headers, whether it
+        // names a transcript by its ID or by its whole header.
+        let one_gene = |name: &dyn Fn(&str, &str) -> String, file: &str| {
+            let path = dir.path().join(file);
+            let rows: String = [("A1", "A"), ("A2", "A"), ("B1", "B"), ("B2", "B")]
+                .iter()
+                .map(|(t, g)| format!("{}\tG1\n", name(t, g)))
+                .collect();
+            std::fs::write(&path, rows).unwrap();
+            run(
+                gencode.to_str().unwrap(),
+                &["--t2g", path.to_str().unwrap()],
+            )
+        };
+        for over in [
+            one_gene(&|t, _| t.to_string(), "short.tsv"),
+            one_gene(
+                &|t, g| format!("{t}|G{g}|OTTHUMG|OTTHUMT|{t}-201|G{g}|"),
+                "full.tsv",
+            ),
+        ] {
+            assert_eq!(over.source, "t2g");
+            assert_eq!((over.genes, over.transcripts), (Some(1), Some(4)));
+        }
 
         // Gene inference groups the isoforms that share exons.
         let inferred = run(bare, &["--infer-genes"]);

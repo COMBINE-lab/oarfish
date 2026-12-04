@@ -5,6 +5,20 @@ description: How oarfish maps raw reads in process, with spearfish (the default)
 
 For raw-read input (`--reads`), `oarfish` maps in process, with one of two mappers. [spearfish](https://github.com/COMBINE-lab/spearfish) is the default. `--mapper rammap` selects [rammap](https://github.com/jwanglab/rammap), a pure-Rust long-read mapper, which was the default through oarfish 0.13. Each mapper has its own index format. An index built for rammap (or a minimap2 `.mmi`) given as `--index` or `--genome` is recognized and mapped with rammap when `--mapper` is not given, so commands that reuse such an index run as before; to move to spearfish, build the index again. The two mappers score alignments differently, so their estimates differ: quantify the samples of one study with one mapper. Externally produced BAMs (`--alignments`, `--genome-alignments`) are still fully supported, from `minimap2`, `pbmm2`, `spearfish map-spliced` or any compatible aligner.
 
+## Transcript names
+
+With either mapper, a transcript is named in the output by its FASTA ID: the header up to the
+first whitespace. For GENCODE headers, `transcript|gene|...`, that is the whole string with every
+`|` field. `--gencode` cuts each name at its first `|`, which leaves the transcript ID. It works in
+every mode, also for a BAM or RAD file whose names are whole headers, and changes only the names
+in the output files. Genome mode names transcripts by the annotation's transcript IDs, which
+usually hold no `|`.
+
+A spearfish index stores the names it was built with. One written by oarfish holds the whole IDs.
+One written by `spearfish index`, or by oarfish 0.13 and earlier, holds the IDs cut at the first
+`|`, and so does a RAD file mapped against it; they are quantified under those names, which
+`--gencode` leaves as they are.
+
 ## spearfish
 
 By default (or with `--mapper spearfish`), read mode maps with [spearfish](https://github.com/COMBINE-lab/spearfish), in process: a long-read transcriptome mapper that reports, for each read, every compatible transcript with its score difference from the best. It maps to a transcriptome, and in genome read mode (`--reads` with `--genome` and `--annotation`) to a genome.
@@ -34,7 +48,8 @@ accuracy suffers. The labels can come from:
 
 - **the FASTA headers**: GENCODE-style IDs, `transcript|gene|...`, give each transcript its gene;
 - **a transcript-to-gene table**: `--t2g FILE` (whitespace-separated `transcript gene` per line;
-  further columns are ignored) replaces the genes in the headers, for other FASTAs;
+  further columns are ignored) takes precedence over the genes in the headers, and serves
+  other FASTAs; it may name a transcript by its whole FASTA ID or by the ID up to the first `|`;
 - **gene inference**: `--infer-genes` groups transcripts that share sequence, for a transcriptome
   without a gene annotation (spearfish's gene inference, with its default settings).
 

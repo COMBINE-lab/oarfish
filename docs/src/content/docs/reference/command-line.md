@@ -28,6 +28,8 @@ raw read mode:
       --reads <READS>          input reads: FASTA/Q (optionally gzipped) or uBAM; format inferred from suffix
       --annotated <ANNOTATED>  transcriptome FASTA (e.g. GENCODE) to map against
       --novel <NOVEL>          additional novel/assembled transcripts (indexed together, tracked separately)
+      --gencode                name transcripts in the output by their name up to the first `|` (the
+                               transcript ID of a GENCODE header) instead of the whole name; any mode
       --index <INDEX>          an existing index (oarfish-created preferred, or a compatible prebuilt index)
       --mapper <MAPPER>        read-mode mapping backend: spearfish (default) or rammap
       --map-strand <MAP_STRAND>
